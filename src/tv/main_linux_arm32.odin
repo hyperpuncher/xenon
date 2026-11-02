@@ -251,6 +251,11 @@ run :: proc() -> bool {
 				case .KEY_DOWN:
 					_ = ui.set_pointer(renderer, -1, -1, false)
 					handle_remote(ui.input_key(event.key.raw, event.key.key), event.key.repeat)
+				case .MOUSE_WHEEL:
+					if session == nil && library_mode {
+						ui.library_wheel(event.wheel)
+						library_dirty = true
+					}
 				case .MOUSE_MOTION:
 					handle_pointer(
 						renderer,

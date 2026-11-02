@@ -2,6 +2,7 @@
 package browser
 
 import clay "../../vendor/clay"
+import "core:math"
 import "core:testing"
 import sdl "vendor:sdl3"
 
@@ -39,11 +40,16 @@ player_controls_leave_the_video_plane_visible :: proc(t: ^testing.T) {
 		"the fade must darken video without hiding it",
 	)
 	button := clay.GetElementData(clay.ID("player-toggle")).boundingBox
-	testing.expect(
-		t,
-		player_pointer(renderer, button.x + button.width / 2, button.y + button.height / 2, true),
+	toggle, target := player_pointer(
+		renderer,
+		button.x + button.width / 2,
+		button.y + button.height / 2,
+		true,
+		100,
 	)
-	testing.expect(t, !player_pointer(renderer, 50, 500, false))
+	testing.expect(t, toggle && target < 0)
+	toggle, target = player_pointer(renderer, 50, 500, false, 100)
+	testing.expect(t, !toggle && target < 0)
 	bar := clay.GetElementData(clay.ID("player-progress")).boundingBox
 	y := i32(bar.y + bar.height / 2)
 	assert(
@@ -72,11 +78,15 @@ player_controls_leave_the_video_plane_visible :: proc(t: ^testing.T) {
 	testing.expect(t, pixel[0] < 150, "unplayed time must remain distinct")
 
 	testing.expect(t, draw_player(renderer, {50, 100, false, false, false}))
-	testing.expect(
-		t,
-		!player_pointer(renderer, button.x + button.width / 2, button.y + button.height / 2, true),
+	toggle, target = player_pointer(
+		renderer,
+		button.x + button.width / 2,
+		button.y + button.height / 2,
+		true,
+		100,
 	)
-	_ = player_pointer(renderer, -1, -1, false)
+	testing.expect(t, !toggle && target < 0)
+	_ = set_pointer(renderer, -1, -1, false)
 	assert(
 		sdl.ReadSurfacePixel(
 			surface,
@@ -90,4 +100,45 @@ player_controls_leave_the_video_plane_visible :: proc(t: ^testing.T) {
 	)
 	testing.expect(t, pixel[3] == 0, "hiding controls must clear their previous pixels")
 	testing.expect(t, draw_player(renderer, {0, 0, false, true, true}))
+}
+
+@(test)
+player_seek_target_uses_window_coordinates_and_visible_controls :: proc(t: ^testing.T) {
+	surface := sdl.CreateSurface(1280, 800, .RGBA32)
+	assert(surface != nil)
+	defer sdl.DestroySurface(surface)
+	renderer := sdl.CreateSoftwareRenderer(surface)
+	assert(renderer != nil)
+	defer sdl.DestroyRenderer(renderer)
+	defer close()
+	assert(init(renderer))
+	assert(draw_player(renderer, {50, 100, false, false, true}))
+	box := clay.GetElementData(clay.ID("player-seek")).boundingBox
+	x, y: f32
+	for fraction in ([]f32{0, 0.25, 0.75, 1}) {
+		// The click is above the thin track, inside its larger target.
+		assert(
+			sdl.RenderCoordinatesToWindow(
+				renderer,
+				box.x + fraction * box.width,
+				box.y + 2,
+				&x,
+				&y,
+			),
+		)
+		toggle, target := player_pointer(renderer, x, y, true, 100)
+		testing.expect(t, !toggle)
+		expected := seek_position(0, f64(fraction) * 100, 100)
+		testing.expect(t, math.abs(target - expected) < 0.001)
+	}
+	for duration in ([]f64{0, -1}) {
+		toggle, target := player_pointer(renderer, x, y, true, duration)
+		testing.expect(t, !toggle && target < 0, "an unknown duration must not allow seeking")
+	}
+	toggle, target := player_pointer(renderer, -1, -1, true, 100)
+	testing.expect(t, !toggle && target < 0)
+	assert(draw_player(renderer, {50, 100, false, false, false}))
+	toggle, target = player_pointer(renderer, x, y, true, 100)
+	testing.expect(t, !toggle && target < 0, "hidden controls must not allow seeking")
+	_ = set_pointer(renderer, -1, -1, false)
 }

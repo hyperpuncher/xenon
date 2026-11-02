@@ -62,8 +62,23 @@ player_fade :: proc(renderer: ^sdl.Renderer) -> bool {
 	return sdl.RenderTextureTiled(renderer, player_fade_texture, nil, 1, &rect)
 }
 
-player_pointer :: proc(renderer: ^sdl.Renderer, x, y: f32, down: bool) -> bool {
-	return set_pointer(renderer, x, y, down) && clay.PointerOver(clay.ID("player-toggle"))
+// Report the hovered action. Only a button press in the caller activates it.
+player_pointer :: proc(
+	renderer: ^sdl.Renderer,
+	x, y: f32,
+	down: bool,
+	duration: f64,
+) -> (
+	toggle: bool,
+	target: f64,
+) {
+	if !set_pointer(renderer, x, y, down) {return false, -1}
+	if clay.PointerOver(clay.ID("player-toggle")) {return true, -1}
+	if duration <= 0 || !clay.PointerOver(clay.ID("player-seek")) {return false, -1}
+	box := clay.GetElementData(clay.ID("player-seek")).boundingBox
+	if box.width <= 0 {return false, -1}
+	fraction := (clay.GetPointerState().position[0] - box.x) / box.width
+	return false, seek_position(0, f64(fraction) * duration, duration)
 }
 
 draw_player :: proc(renderer: ^sdl.Renderer, view: Player_View) -> bool {
@@ -124,28 +139,44 @@ draw_player :: proc(renderer: ^sdl.Renderer, view: Player_View) -> bool {
 				},
 				) {art(icon, 40, 40)}
 				label(time_label(view.position), 3, TEXT, .None)
-				if clay.UI(clay.ID("player-progress"))(
+				if clay.UI(clay.ID("player-seek"))(
 				{
-					layout = {sizing = {clay.SizingGrow(), clay.SizingFixed(8)}},
-					backgroundColor = {100, 100, 100, 255},
-					cornerRadius = clay.CornerRadiusAll(4),
+					layout = {
+						sizing = {clay.SizingGrow(), clay.SizingFixed(56)},
+						childAlignment = {y = .Center},
+					},
 				},
 				) {
-					if view.duration > 0 && view.position > 0 {
-						if clay.UI()(
-						{
-							layout = {
-								sizing = {
-									clay.SizingPercent(
-										f32(clamp(view.position / view.duration, 0, 1)),
-									),
-									clay.SizingGrow(),
-								},
+					if clay.UI(clay.ID("player-progress"))(
+					{
+						layout = {
+							sizing = {
+								clay.SizingGrow(),
+								clay.SizingFixed(
+									clay.PointerOver(clay.ID("player-seek")) ? 12 : 8,
+								),
 							},
-							backgroundColor = TEXT,
-							cornerRadius = clay.CornerRadiusAll(4),
 						},
-						) {}
+						backgroundColor = {100, 100, 100, 255},
+						cornerRadius = clay.CornerRadiusAll(4),
+					},
+					) {
+						if view.duration > 0 && view.position > 0 {
+							if clay.UI()(
+							{
+								layout = {
+									sizing = {
+										clay.SizingPercent(
+											f32(clamp(view.position / view.duration, 0, 1)),
+										),
+										clay.SizingGrow(),
+									},
+								},
+								backgroundColor = TEXT,
+								cornerRadius = clay.CornerRadiusAll(4),
+							},
+							) {}
+						}
 					}
 				}
 				label(time_label(view.duration > 0 ? view.duration : -1), 3, MUTED, .None)

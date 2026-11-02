@@ -24,6 +24,17 @@ set_pointer :: proc(renderer: ^sdl.Renderer, x, y: f32, down: bool) -> bool {
 	return true
 }
 
+library_wheel :: proc(event: sdl.MouseWheelEvent) {
+	if detail || len(visible) == 0 {return}
+	steps := int(event.integer_x)
+	if steps == 0 {steps = -int(event.integer_y)}
+	if event.direction == .FLIPPED {steps = -steps}
+	if steps == 0 {return}
+	selected = clamp(selected + steps, 0, len(visible) - 1)
+	tabs_focused, season_focused = false, false
+	clay.SetPointerState({-1, -1}, false)
+}
+
 library_pointer :: proc(renderer: ^sdl.Renderer, x, y: f32, down, click: bool) {
 	if !set_pointer(renderer, x, y, down) || !click || detail {return}
 	for kind in ([]library.Kind{.Movie, .Series}) {

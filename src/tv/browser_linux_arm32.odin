@@ -36,9 +36,11 @@ handle_remote :: proc(key: sdl.Keycode, repeated: bool) {
 
 handle_pointer :: proc(renderer: ^sdl.Renderer, x, y: f32, down, click: bool) {
 	if session != nil {
-		hovered := ui.player_pointer(renderer, x, y, down)
+		toggle, target := ui.player_pointer(renderer, x, y, down, duration)
 		show_controls()
-		if click && hovered {set_paused(!paused)}
+		if click {
+			if toggle {set_paused(!paused)} else if target >= 0 && target != position {seek_player(target)}
+		}
 	} else if library_mode {
 		ui.library_pointer(renderer, x, y, down, click)
 		library_dirty = true

@@ -40,7 +40,7 @@ point_at :: proc(t: ^testing.T, renderer: ^sdl.Renderer, id: clay.ElementId, cli
 }
 
 @(test)
-library_pointer_activates_cards_tabs_and_seasons :: proc(t: ^testing.T) {
+library_pointer_and_wheel_navigation :: proc(t: ^testing.T) {
 	defer {
 		delete(catalog.items); catalog = {}
 		selected = 0; series_index = -1; series_selection = 0
@@ -114,4 +114,33 @@ library_pointer_activates_cards_tabs_and_seasons :: proc(t: ^testing.T) {
 	library_pointer(renderer, -1, -1, true, true)
 	testing.expect_value(t, play_request, "")
 	_ = set_pointer(renderer, -1, -1, false)
+
+	// Wheel input moves the rail, not the tabs, seasons, or playback.
+	tabs_focused, season_focused = true, true
+	library_wheel({integer_y = -1})
+	testing.expect_value(t, selected, 1)
+	testing.expect(t, !tabs_focused && !season_focused)
+	library_wheel({integer_y = -100})
+	testing.expect_value(t, selected, 1)
+	library_wheel({integer_y = 100})
+	testing.expect_value(t, selected, 0)
+	library_wheel({integer_x = 1})
+	testing.expect_value(t, selected, 1)
+	library_wheel({integer_x = 1, direction = .FLIPPED})
+	testing.expect_value(t, selected, 0)
+	library_wheel({integer_y = 1, direction = .FLIPPED})
+	testing.expect_value(t, selected, 1)
+	library_wheel({x = 0.25, y = -0.25})
+	testing.expect_value(t, selected, 1)
+	detail = true
+	library_wheel({integer_y = 1})
+	testing.expect_value(t, selected, 1)
+	detail = false
+	library_wheel({integer_x = -100})
+	testing.expect_value(t, selected, 0)
+	testing.expect_value(t, tab, library.Kind.Movie)
+	testing.expect_value(t, play_request, "")
+	clear(&visible)
+	library_wheel({integer_y = -1})
+	testing.expect_value(t, selected, 0)
 }

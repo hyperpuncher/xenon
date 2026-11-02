@@ -146,6 +146,8 @@ desktop :: proc(root: string, output: string = "") -> bool {
 				if !event.key.repeat || (key != sdl.K_ESCAPE && key != sdl.K_AC_BACK) {
 					handle_key(key)
 				}
+			case .MOUSE_WHEEL:
+				library_wheel(event.wheel)
 			case .MOUSE_MOTION:
 				library_pointer(
 					renderer,
