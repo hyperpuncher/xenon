@@ -1,0 +1,289 @@
+package main
+
+import ui "../browser"
+import "base:runtime"
+import "core:c"
+import "core:encoding/json"
+import "core:fmt"
+import "core:math"
+import "core:os"
+import "core:path/filepath"
+import "core:strings"
+import "core:sync"
+import "core:sys/posix"
+import sdl "vendor:sdl3"
+
+APP_ID :: "org.hyperpuncher.xenon"
+source: string
+audio_stream: i32 = -1
+running := true
+registered: bool
+interrupted: i32
+initial_position, test_seconds: f64
+pending: enum {
+	None,
+	Open,
+	Seek,
+	Pause,
+	Resume,
+}
+pending_position: f64
+library_frame_ms: u64
+
+number :: proc(value: json.Value) -> f64 {
+	#partial switch v in value {case json.Float:
+		return f64(v); case json.Integer:
+		return f64(v)}
+	return 0
+}
+
+control :: proc(value: json.Value) {
+	object, ok := value.(json.Object)
+	if !ok {return}
+	action, _ := object["action"].(json.String)
+	pending_position = number(object["position"])
+	if math.is_nan(pending_position) ||
+	   math.is_inf(pending_position) ||
+	   pending_position < 0 {return}
+	switch action {
+	case "pause":
+		pending = .Pause
+	case "resume":
+		pending = .Resume
+	case "seek":
+		pending = .Seek
+	case "open", "":
+		path, have_path := object["source"].(json.String)
+		if !have_path || !strings.has_prefix(string(path), "nfs://") {return}
+		delete(source); source = strings.clone(string(path))
+		audio_stream = -1
+		if audio, supplied := object["audio"]; supplied {audio_stream = i32(number(audio))}
+		test_seconds = number(object["testSeconds"])
+		pending = .Open
+	}
+}
+
+app_reply :: proc "c" (_: rawptr, message: rawptr, _: rawptr) -> bool {
+	context = runtime.default_context()
+	value, err := json.parse(string(LSMessageGetPayload(message)))
+	if err != .None {return true}
+	defer json.destroy_value(value)
+	root, ok := value.(json.Object)
+	if !ok {return true}
+	if success, found := root["returnValue"].(json.Boolean);
+	   found && bool(success) {registered = true}
+	if event, found := root["event"].(json.String); found {
+		if event == "close" {running = false}
+		if event == "relaunch" {raise_window(); control(root["parameters"])}
+	}
+	return true
+}
+
+register_app :: proc() -> bool {
+	error: LS_Error
+	LSErrorInit(&error)
+	defer LSErrorFree(&error)
+	token: c.ulong
+	return LSCall(
+		bus,
+		"luna://com.webos.applicationManager/registerApp",
+		"{\"id\":\"" + APP_ID + "\"}",
+		app_reply,
+		nil,
+		&token,
+		&error,
+	)
+}
+
+signal_stop :: proc "c" (_: posix.Signal) {sync.atomic_store(&interrupted, 1)}
+
+write_state :: proc(closed: bool = false) {
+	title := ""
+	if len(ui.visible) > 0 {title = ui.catalog.items[ui.visible[ui.selected]].title}
+	data := fmt.aprintf(
+		`{{"position":%.3f,"paused":%v,"loaded":%v,"updates":%d,"dropped":%d,"error":%d,"closed":%v,"library":%v,"items":%d,"notice":%q,"selected":%d,"detail":%v,"title":%q,"frame_ms":%d,"season":%d,"visible":%d,"loading":%v}}` +
+		"\n",
+		position,
+		paused,
+		sync.atomic_load(&status.loaded) != 0,
+		sync.atomic_load(&status.updates),
+		sync.atomic_load(&status.dropped),
+		sync.atomic_load(&status.error),
+		closed,
+		library_mode,
+		len(ui.catalog.items),
+		ui.notice,
+		ui.selected,
+		ui.detail,
+		title,
+		library_frame_ms,
+		ui.season,
+		len(ui.visible),
+		ui.loading,
+	)
+	defer delete(data)
+	_ = os.write_entire_file("/tmp/xenon-state.json", data, {.Read_User, .Write_User})
+}
+
+main :: proc() {
+	log := posix.open("/tmp/xenon.log", {.WRONLY, .CREAT, .TRUNC}, {.IRUSR, .IWUSR})
+	if log >=
+	   0 {posix.dup2(log, posix.STDOUT_FILENO); posix.dup2(log, posix.STDERR_FILENO); posix.close(log)}
+	fmt.eprintln("player uid:", posix.getuid(), "euid:", posix.geteuid())
+	if !run() {os.exit(1)}
+}
+
+run :: proc() -> bool {
+	action := posix.sigaction_t {
+		sa_handler = signal_stop,
+	}
+	if posix.sigaction(.SIGTERM, &action, nil) != .OK ||
+	   posix.sigaction(.SIGINT, &action, nil) != .OK {return false}
+	if len(os.args) > 1 {
+		if value, err := json.parse(os.args[1]); err == .None {
+			if root, ok := value.(json.Object); ok {
+				if parameters, found := root["parameters"];
+				   found {control(parameters)} else {control(value)}
+			}
+			json.destroy_value(value)
+		}
+	}
+	defer delete(source)
+	library_mode = source == ""
+	_ = sdl.SetHint(sdl.HINT_VIDEO_DRIVER, "wayland")
+	_ = sdl.SetAppMetadata("Xenon", "0.1.0", APP_ID)
+	if !start_bus(APP_ID) {return false}
+	window: ^sdl.Window
+	renderer: ^sdl.Renderer
+	ui_initialized: bool
+	defer {
+		_ = stop_player()
+		write_state(true)
+		if ui_initialized {ui.close()}
+		if library_mode {close_library()}
+		if renderer != nil {sdl.DestroyRenderer(renderer)}
+		close_window()
+		close_bus()
+		if window != nil {sdl.DestroyWindow(window)}
+		sdl.Quit()
+		fmt.eprintln("native cleanup completed")
+	}
+	path, path_error := os.get_executable_path(context.allocator)
+	if path_error != nil {return false}
+	defer delete(path)
+	if os.chdir(filepath.dir(path)) != nil {return false}
+	alias := fmt.aprintf("%s/lib/libwayland-egl.so.1", filepath.dir(path))
+	defer delete(alias)
+	if os.exists("/usr/lib/libwayland-egl.so.0") && !os.exists(alias) {
+		if err := os.symlink("/usr/lib/libwayland-egl.so.0", alias); err != nil {return false}
+	}
+	if !register_app() {return false}
+	started := sdl.GetTicks()
+	for !registered && sdl.GetTicks() - started < 3000 {poll_services(); sdl.Delay(10)}
+	if !registered {fmt.eprintln("app registration failed"); return false}
+	if !sdl.Init({.VIDEO}) {fmt.eprintln(sdl.GetError()); return false}
+	window = create_window()
+	if window == nil {fmt.eprintln(sdl.GetError()); return false}
+	properties := sdl.GetWindowProperties(window)
+	if !attach_window(
+		APP_ID,
+		sdl.GetPointerProperty(properties, sdl.PROP_WINDOW_WAYLAND_DISPLAY_POINTER, nil),
+		sdl.GetPointerProperty(properties, sdl.PROP_WINDOW_WAYLAND_SURFACE_POINTER, nil),
+	) {fmt.eprintln("window role failed"); return false}
+	renderer = sdl.CreateRenderer(window, "opengles2")
+	if renderer == nil {fmt.eprintln(sdl.GetError()); return false}
+	window_w, window_h, pixel_w, pixel_h, output_w, output_h: c.int
+	if !sdl.GetWindowSize(window, &window_w, &window_h) ||
+	   !sdl.GetWindowSizeInPixels(window, &pixel_w, &pixel_h) ||
+	   !sdl.GetRenderOutputSize(
+			   renderer,
+			   &output_w,
+			   &output_h,
+		   ) {fmt.eprintln(sdl.GetError()); return false}
+	fmt.printf(
+		"graphics window=%dx%d pixels=%dx%d renderer=%dx%d\n",
+		window_w,
+		window_h,
+		pixel_w,
+		pixel_h,
+		output_w,
+		output_h,
+	)
+	// The hardware video plane is behind this transparent SDL surface.
+	if !sdl.SetRenderDrawColor(renderer, 0, 0, 0, 0) ||
+	   !sdl.RenderClear(renderer) ||
+	   !sdl.RenderPresent(renderer) {return false}
+	if library_mode {
+		ui_initialized = true
+		if !ui.init(renderer) {fmt.eprintln(sdl.GetError()); return false}
+		start_library()
+		library_dirty = true
+	}
+	last_state, last_animation_frame: u64
+	begun := sdl.GetTicks()
+	for running && !window_closing && window_visible && sync.atomic_load(&interrupted) == 0 {
+		poll_services()
+		if library_mode {poll_library(renderer)}
+		switch pending {
+		case .Open:
+			paused = false
+			start_player(pending_position)
+			if library_mode {clear_video_surface(renderer)}
+		case .Seek:
+			start_player(pending_position)
+		case .Pause:
+			set_paused(true)
+		case .Resume:
+			set_paused(false)
+		case .None:
+		}
+		pending = .None
+		event: sdl.Event
+		if sdl.WaitEventTimeout(&event, 10) {
+			for {
+				#partial switch event.type {
+				case .QUIT:
+					running = false
+				case .KEY_DOWN:
+					handle_remote(
+						event.key.raw == 412 ? sdl.K_AC_BACK : event.key.key,
+						event.key.repeat,
+					)
+				}
+				if !sdl.PollEvent(&event) {break}
+			}
+		}
+		if library_mode && ui.play_request != "" {
+			delete(source); source = nfs_media_url(ui.play_request)
+			ui.play_request = ""
+			ui.notice = ""
+			play_error = ""
+			paused = false
+			audio_stream = -1
+			start_player(0)
+			clear_video_surface(renderer)
+		}
+		if session != nil && running {
+			poll_player()
+			if library_mode && !running {
+				if stop_player() {running = true; ui.notice = play_error; library_dirty = true}
+			}
+		}
+		if library_mode &&
+		   session == nil &&
+		   running &&
+		   (library_dirty || (ui.loading && sdl.GetTicks() - last_animation_frame >= 33)) {
+			frame_started := sdl.GetTicks()
+			if !ui.draw(renderer) {fmt.eprintln(sdl.GetError()); return false}
+			library_frame_ms = sdl.GetTicks() - frame_started
+			if !ui.loading {fmt.eprintln("library frame ms:", library_frame_ms)}
+			submit_artwork()
+			last_animation_frame = sdl.GetTicks()
+			library_dirty = false
+		}
+		if sdl.GetTicks() - last_state >= 250 {write_state(); last_state = sdl.GetTicks()}
+		if test_seconds > 0 && f64(sdl.GetTicks() - begun) / 1000 >= test_seconds {running = false}
+	}
+	if play_error != "" {fmt.eprintln(play_error)}
+	return play_error == ""
+}

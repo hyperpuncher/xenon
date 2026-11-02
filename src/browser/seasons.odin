@@ -1,0 +1,65 @@
+package browser
+
+import clay "../../vendor/clay"
+import "../library"
+import "core:fmt"
+import "core:slice"
+
+seasons: [dynamic]int
+season: int = -1
+season_focused: bool
+
+collect_seasons :: proc() {
+	clear(&seasons)
+	if series_index < 0 {return}
+	for item in catalog.items {
+		if !library.belongs_to(item, catalog.items[series_index]) {continue}
+		found := false
+		for value in seasons {if value == item.season {found = true; break}}
+		if !found {append(&seasons, item.season)}
+	}
+	slice.sort(seasons[:])
+	for value in seasons {if value == season {return}}
+	if len(seasons) == 0 {return}
+	season = seasons[0]
+	for value in seasons {if value > 0 {season = value; break}}
+}
+
+season_index :: proc() -> int {
+	for value, i in seasons {if value == season {return i}}
+	return 0
+}
+
+choose_season :: proc(value: int) {
+	season = value
+	selected = 0
+	refresh_items()
+}
+
+count_label :: proc() -> string {
+	if series_index >=
+	   0 {return fmt.tprintf("%d %s", len(visible), len(visible) == 1 ? "episode" : "episodes")}
+	return fmt.tprintf("%d titles", len(visible))
+}
+
+season_tabs :: proc() {
+	start := max(0, season_index() - 2)
+	for value in seasons[start:min(start + 5, len(seasons))] {
+		active := value == season
+		if clay.UI(clay.ID("season", u32(value)))(
+		{
+			layout = {padding = clay.PaddingAll(3)},
+			backgroundColor = active && season_focused ? TEXT : clay.Color{},
+			cornerRadius = clay.CornerRadiusAll(12),
+		},
+		) {
+			if clay.UI()(
+			{
+				layout = {padding = {12, 12, 4, 4}},
+				backgroundColor = active ? FOCUS : clay.Color{},
+				cornerRadius = clay.CornerRadiusAll(9),
+			},
+			) {label(value == 0 ? "specials" : fmt.tprintf("season %d", value), 0, active ? TEXT : MUTED, .None)}
+		}
+	}
+}

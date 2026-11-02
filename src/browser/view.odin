@@ -1,0 +1,558 @@
+package browser
+
+import clay "../../vendor/clay"
+import "../library"
+import "base:runtime"
+import "core:c"
+import "core:fmt"
+import "core:strconv"
+import "core:strings"
+import sdl "vendor:sdl3"
+import ttf "vendor:sdl3/ttf"
+
+FONT_SIZES := [3]u16{26, 32, 76}
+fonts: [3]^ttf.Font
+text_engine: ^ttf.TextEngine
+
+open_font :: proc(style: int) -> ^ttf.Font {
+	if style != 2 {return ttf.OpenFont("app/fonts/Geist.ttf", f32(FONT_SIZES[style]))}
+	properties := sdl.CreateProperties()
+	if properties == 0 {return nil}
+	defer sdl.DestroyProperties(properties)
+	// Geist's sixth named instance is SemiBold (600), as used in leantube.
+	if !sdl.SetStringProperty(
+		   properties,
+		   ttf.PROP_FONT_CREATE_FILENAME_STRING,
+		   "app/fonts/Geist.ttf",
+	   ) ||
+	   !sdl.SetFloatProperty(
+			   properties,
+			   ttf.PROP_FONT_CREATE_SIZE_FLOAT,
+			   f32(FONT_SIZES[style]),
+		   ) ||
+	   !sdl.SetNumberProperty(properties, ttf.PROP_FONT_CREATE_FACE_NUMBER, 6 << 16) {return nil}
+	return ttf.OpenFontWithProperties(properties)
+}
+TEXT :: clay.Color{236, 236, 236, 255}
+MUTED :: clay.Color{170, 170, 170, 255}
+SURFACE :: clay.Color{24, 24, 24, 255}
+FOCUS :: clay.Color{64, 64, 64, 168}
+
+layout_error :: proc "c" (error: clay.ErrorData) {
+	context = runtime.default_context()
+	fmt.eprintln("layout:", string(error.errorText.chars[:error.errorText.length]))
+	layout_failed = true
+}
+
+measure_text :: proc "c" (
+	text: clay.StringSlice,
+	config: ^clay.TextElementConfig,
+	_: rawptr,
+) -> clay.Dimensions {
+	context = runtime.default_context()
+	width, height: c.int
+	if !ttf.GetStringSize(
+		fonts[config.fontId],
+		text.chars,
+		c.size_t(text.length),
+		&width,
+		&height,
+	) {return {}}
+	return {f32(width), f32(height)}
+}
+
+label :: proc(
+	text: string,
+	style: int = 0,
+	color: clay.Color = TEXT,
+	wrap: clay.TextWrapMode = .Words,
+) {
+	clay.Text(
+		text,
+		{fontId = u16(style), fontSize = FONT_SIZES[style], textColor = color, wrapMode = wrap},
+	)
+}
+
+art :: proc(texture: ^sdl.Texture, width, height: f32, radius: f32 = 0) {
+	if clay.UI()(
+	{
+		layout = {sizing = {clay.SizingFixed(width), clay.SizingFixed(height)}},
+		backgroundColor = texture == nil ? SURFACE : clay.Color{},
+		image = {imageData = rawptr(texture)},
+		cornerRadius = clay.CornerRadiusAll(radius),
+	},
+	) {}
+}
+
+item_poster :: proc(index: int) -> string {
+	item := catalog.items[index]
+	if item.poster_path != "" {return item.poster_path}
+	if series_index >= 0 {return catalog.items[series_index].poster_path}
+	return ""
+}
+
+hero_art :: proc(item: library.Item) -> library.Item {
+	if item.kind == .Episode && series_index >= 0 {return catalog.items[series_index]}
+	return item
+}
+
+// Center the visible uppercase glyphs, not the font's ascender/descender box.
+quality_badge :: proc(value: string) {
+	width: c.int
+	if !ttf.GetStringSize(fonts[0], raw_data(value), c.size_t(len(value)), &width, nil) {return}
+	lower, upper: c.int
+	for r in value {
+		min_y, max_y: c.int
+		if ttf.GetGlyphMetrics(fonts[0], u32(r), nil, nil, &min_y, &max_y, nil) {
+			lower = min(lower, min_y)
+			upper = max(upper, max_y)
+		}
+	}
+	top := max(0, (38 - (upper - lower)) / 2 - (ttf.GetFontAscent(fonts[0]) - upper))
+	if clay.UI()(
+	{
+		layout = {
+			sizing = {clay.SizingFixed(f32(width + 16)), clay.SizingFixed(38)},
+			padding = {8, 8, u16(top), 0},
+		},
+		backgroundColor = TEXT,
+		cornerRadius = clay.CornerRadiusAll(4),
+	},
+	) {label(value, 0, {16, 16, 16, 255}, .None)}
+}
+
+rail_start :: proc() -> int {return max(0, selected - 1)}
+
+layout :: proc(renderer: ^sdl.Renderer) {
+	if clay.UI(clay.ID("root"))(
+	{
+		layout = {
+			sizing = {clay.SizingGrow(), clay.SizingGrow()},
+			padding = {72, 72, 32, 32},
+			childGap = 20,
+			layoutDirection = .TopToBottom,
+		},
+	},
+	) {
+		if clay.UI()(
+		{
+			layout = {
+				sizing = {clay.SizingGrow(), clay.SizingFixed(72)},
+				childGap = 8,
+				childAlignment = {y = .Center},
+			},
+		},
+		) {
+			for kind in ([]library.Kind{.Movie, .Series}) {
+				focused := tab == kind
+				file := kind == .Movie ? "app/icons/film.svg" : "app/icons/tv.svg"
+				texture := texture_for(renderer, file, 108, 108)
+				if texture != nil {
+					color := focused ? TEXT : MUTED
+					_ = sdl.SetTextureColorMod(texture, u8(color[0]), u8(color[1]), u8(color[2]))
+				}
+				if clay.UI(clay.ID("tab", u32(kind)))(
+				{
+					layout = {
+						sizing = {clay.SizingFixed(72), clay.SizingFixed(72)},
+						padding = clay.PaddingAll(3),
+					},
+					backgroundColor = focused && tabs_focused ? TEXT : clay.Color{},
+					cornerRadius = clay.CornerRadiusAll(22),
+				},
+				) {
+					if clay.UI()(
+					{
+						layout = {
+							sizing = {clay.SizingGrow(), clay.SizingGrow()},
+							childAlignment = {x = .Center, y = .Center},
+						},
+						backgroundColor = focused ? FOCUS : clay.Color{},
+						cornerRadius = clay.CornerRadiusAll(19),
+					},
+					) {art(texture, 42, 42)}
+				}
+			}
+		}
+		if len(visible) == 0 {
+			if loading {centered_spinner(renderer)} else {label(notice != "" ? notice : "no items in this view", 1, MUTED)}
+			return
+		}
+		item := catalog.items[visible[selected]]
+		artwork := hero_art(item)
+		if clay.UI(clay.ID("hero"))(
+		{layout = {sizing = {clay.SizingGrow(), clay.SizingGrow()}, padding = {0, 0, 16, 0}}},
+		) {
+			if clay.UI()(
+			{
+				layout = {
+					sizing = {clay.SizingFixed(860), clay.SizingGrow()},
+					layoutDirection = .TopToBottom,
+					childGap = 20,
+				},
+			},
+			) {
+				logo := texture_for(renderer, artwork.logo_path, 680, 116)
+				if clay.UI()(
+				{
+					layout = {
+						sizing = {clay.SizingGrow(), clay.SizingFixed(116)},
+						childAlignment = {y = .Center},
+					},
+					clip = {horizontal = true, vertical = true},
+				},
+				) {
+					if logo !=
+					   nil {art(logo, f32(logo.w), f32(logo.h))} else {label(artwork.title, 2)}
+				}
+				if clay.UI()(
+				{
+					layout = {
+						sizing = {clay.SizingGrow(), clay.SizingFixed(38)},
+						childGap = 22,
+						childAlignment = {y = .Center},
+					},
+				},
+				) {
+					first := true
+					for value, i in ([]string{item.quality, item.hdr, rating_label(item), item.year, runtime_label(item.runtime)}) {
+						if value == "" {continue}
+						if !first {label("•", 0, MUTED)}
+						first = false
+						if i ==
+						   0 {quality_badge(value)} else if i == 2 {rating(renderer, value)} else {label(value, 0, MUTED, .None)}
+					}
+				}
+				if item.kind ==
+				   .Episode {label(fmt.tprintf("S%02d E%02d · %s", item.season, item.episode, item.title), 0, MUTED)}
+				if clay.UI()(
+				{
+					layout = {sizing = {clay.SizingGrow(), clay.SizingFixed(156)}},
+					clip = {vertical = true},
+				},
+				) {label(plot_excerpt(item.plot), 1)}
+			}
+		}
+		if detail {
+			label("playback is not available in the desktop preview", 1, MUTED)
+			if notice != "" {label(notice, 0, MUTED)}
+			return
+		}
+		if notice != "" {label(notice, 0, MUTED)}
+		if clay.UI()(
+		{
+			layout = {
+				sizing = {clay.SizingGrow(), clay.SizingFixed(42)},
+				childGap = 24,
+				childAlignment = {y = .Center},
+			},
+		},
+		) {
+			if series_index >= 0 {
+				season_tabs()
+				label(count_label(), 0, MUTED)
+			} else {
+				label(tab == .Movie ? "movies" : "series", 1)
+				label(count_label(), 1, MUTED)
+			}
+		}
+		card_w, card_h := card_size()
+		if clay.UI()({layout = {sizing = {clay.SizingGrow(), clay.SizingFixed(card_h + 18)}}}) {
+			if clay.UI(clay.ID("rail"))(
+			{
+				layout = {
+					sizing = {clay.SizingFixed(1920), clay.SizingFixed(card_h + 18)},
+					padding = {72, 0, 0, 0},
+					childGap = 20,
+				},
+				floating = {attachTo = .Parent, offset = {-72, 0}},
+				clip = {
+					horizontal = true,
+					vertical = true,
+					childOffset = {selected > 0 ? -(card_w - 32) : 0, 0},
+				},
+			},
+			) {
+				start := rail_start()
+				for i in start ..< rail_end() {
+					if clay.UI(clay.ID("card", u32(i)))(
+					{
+						layout = {
+							sizing = {clay.SizingFixed(card_w), clay.SizingFixed(card_h)},
+							padding = clay.PaddingAll(6),
+						},
+						backgroundColor = i == selected && !tabs_focused && !season_focused ? TEXT : clay.Color{},
+						cornerRadius = clay.CornerRadiusAll(22),
+					},
+					) {
+						texture := texture_for(
+							renderer,
+							item_poster(visible[i]),
+							series_index >= 0 ? 672 : 450,
+							series_index >= 0 ? 378 : 675,
+						)
+						art(texture, card_w - 12, card_h - 12, 16)
+						if texture == nil {
+							if clay.UI()(
+							{
+								layout = {
+									sizing = {
+										clay.SizingFixed(card_w - 32),
+										clay.SizingFixed(card_h - 32),
+									},
+								},
+								floating = {attachTo = .Parent, offset = {16, 16}},
+							},
+							) {label(catalog.items[visible[i]].title, 0)}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+// Bake the dark overlay once. Only a small texture is stretched across the artwork.
+open_hero_fade :: proc(renderer: ^sdl.Renderer) -> bool {
+	if hero_fade != nil {return true}
+	pixels: [128 * 128][4]u8
+	for y in 0 ..< 128 {
+		for x in 0 ..< 128 {
+			t := clamp((f32(x) - 24) / 90, 0, 1)
+			left := 0.82 * (1 - t * t * (3 - 2 * t))
+			bottom := clamp((f32(y) - 38) / 76, 0, 1)
+			pixels[y * 128 + x] = {0, 0, 0, u8((1 - (1 - left) * (1 - bottom * bottom)) * 255)}
+		}
+	}
+	hero_fade = sdl.CreateTexture(renderer, .RGBA32, .STATIC, 128, 128)
+	return(
+		hero_fade != nil &&
+		sdl.UpdateTexture(hero_fade, nil, raw_data(pixels[:]), 128 * 4) &&
+		sdl.SetTextureBlendMode(hero_fade, sdl.BLENDMODE_BLEND) \
+	)
+}
+
+render_hero :: proc(renderer: ^sdl.Renderer) -> bool {
+	if len(visible) == 0 {return true}
+	item := hero_art(catalog.items[visible[selected]])
+	texture := texture_for(renderer, item.fanart_path, 1920, 1080)
+	if texture == nil && async_images && image_wanted({item.fanart_path, 1920, 1080}) {
+		// Keep only the previous backdrop while the new selection loads.
+		best := -1
+		for entry, i in images {
+			if entry.width == 1920 &&
+			   entry.height == 1080 &&
+			   entry.texture != nil &&
+			   (best < 0 || entry.stamp > images[best].stamp) {best = i}
+		}
+		if best >=
+		   0 {texture = images[best].texture; images[best].used = true; images[best].stamp = image_tick}
+	}
+	if texture == nil {return true}
+	w, h: f32
+	if !sdl.GetTextureSize(texture, &w, &h) {return false}
+	dest := sdl.FRect{0, 0, 1920, 1080}
+	scale := max(dest.w / w, dest.h / h)
+	source := sdl.FRect {
+		(w - dest.w / scale) / 2,
+		(h - dest.h / scale) / 2,
+		dest.w / scale,
+		dest.h / scale,
+	}
+	return(
+		sdl.RenderTexture(renderer, texture, &source, &dest) &&
+		open_hero_fade(renderer) &&
+		sdl.RenderTexture(renderer, hero_fade, nil, &dest) \
+	)
+}
+
+draw :: proc(renderer: ^sdl.Renderer) -> bool {
+	image_tick += 1
+	image_request_count = 0
+	for &entry in images {entry.used = false}
+	defer {trim_images(); free_all(context.temp_allocator)}
+	if !sdl.SetRenderDrawBlendMode(renderer, sdl.BLENDMODE_BLEND) ||
+	   !sdl.SetRenderDrawColor(renderer, 0, 0, 0, 255) ||
+	   !sdl.RenderClear(renderer) ||
+	   !render_hero(renderer) {return false}
+	clay.BeginLayout()
+	layout(renderer)
+	commands := clay.EndLayout(0)
+	if layout_failed {return false}
+	clips: [dynamic]sdl.Rect
+	defer delete(clips)
+	defer sdl.SetRenderClipRect(renderer, nil)
+	append(&clips, sdl.Rect{0, 0, 1920, 1080})
+	for i in 0 ..< commands.length {
+		cmd := clay.RenderCommandArray_Get(&commands, i)
+		box := cmd.boundingBox
+		rect := sdl.FRect{box.x, box.y, box.width, box.height}
+		#partial switch cmd.commandType {
+		case .Rectangle:
+			data := cmd.renderData.rectangle
+			color := data.backgroundColor
+			if data.cornerRadius != (clay.CornerRadius{}) {
+				if !rounded_shape(renderer, rect, data.cornerRadius, color) {return false}
+				continue
+			}
+			if !sdl.SetRenderDrawColor(
+				   renderer,
+				   u8(color[0]),
+				   u8(color[1]),
+				   u8(color[2]),
+				   u8(color[3]),
+			   ) ||
+			   !sdl.RenderFillRect(renderer, &rect) {return false}
+		case .Border:
+			data := cmd.renderData.border
+			color := data.color
+			if !sdl.SetRenderDrawColor(
+				renderer,
+				u8(color[0]),
+				u8(color[1]),
+				u8(color[2]),
+				u8(color[3]),
+			) {return false}
+			for inset in 0 ..< int(data.width.left) {
+				border := sdl.FRect {
+					rect.x + f32(inset),
+					rect.y + f32(inset),
+					rect.w - f32(inset * 2),
+					rect.h - f32(inset * 2),
+				}
+				if !sdl.RenderRect(renderer, &border) {return false}
+			}
+		case .Image:
+			texture := cast(^sdl.Texture)cmd.renderData.image.imageData
+			if texture == nil {continue}
+			w, h: f32
+			if !sdl.GetTextureSize(texture, &w, &h) {return false}
+			scale := min(rect.w / w, rect.h / h)
+			dest := sdl.FRect {
+				rect.x + (rect.w - w * scale) / 2,
+				rect.y + (rect.h - h * scale) / 2,
+				w * scale,
+				h * scale,
+			}
+			corners := cmd.renderData.image.cornerRadius
+			if corners != (clay.CornerRadius{}) {
+				if !rounded_shape(
+					renderer,
+					dest,
+					corners,
+					{255, 255, 255, 255},
+					texture,
+				) {return false}
+			} else if texture == spinner_texture {
+				if !sdl.RenderTextureRotated(
+					renderer,
+					texture,
+					nil,
+					&dest,
+					f64(sdl.GetTicks() % 1000) * 0.36,
+					nil,
+					.NONE,
+				) {return false}
+			} else if !sdl.RenderTexture(renderer, texture, nil, &dest) {return false}
+		case .Text:
+			data := cmd.renderData.text
+			font := fonts[data.fontId]
+			clip := clips[len(clips) - 1]
+			display, owned := fit_text(
+				font,
+				string(data.stringContents.chars[:data.stringContents.length]),
+				max(0, clip.x + clip.w - i32(rect.x)),
+			)
+			defer if owned {delete(display)}
+			if display == "" {continue}
+			text := ttf.CreateText(text_engine, font, raw_data(display), c.size_t(len(display)))
+			if text == nil {return false}
+			color := data.textColor
+			ok :=
+				ttf.SetTextColor(text, u8(color[0]), u8(color[1]), u8(color[2]), u8(color[3])) &&
+				ttf.DrawRendererText(text, rect.x, rect.y)
+			ttf.DestroyText(text)
+			if !ok {return false}
+		case .ScissorStart:
+			clip: sdl.Rect
+			next := sdl.Rect{i32(rect.x), i32(rect.y), i32(rect.w), i32(rect.h)}
+			_ = sdl.GetRectIntersection(clips[len(clips) - 1], next, &clip)
+			append(&clips, clip)
+			if !sdl.SetRenderClipRect(renderer, &clip) {return false}
+		case .ScissorEnd:
+			resize(&clips, len(clips) - 1)
+			if !sdl.SetRenderClipRect(renderer, &clips[len(clips) - 1]) {return false}
+		case:
+			fmt.eprintln("unsupported render command:", cmd.commandType); return false
+		}
+	}
+	return sdl.RenderPresent(renderer)
+}
+
+runtime_label :: proc(value: string) -> string {
+	minutes, ok := strconv.parse_int(value)
+	if !ok || minutes <= 0 {return ""}
+	if minutes < 60 {return fmt.tprintf("%d min", minutes)}
+	if minutes % 60 == 0 {return fmt.tprintf("%d hr", minutes / 60)}
+	return fmt.tprintf("%d hr %d min", minutes / 60, minutes % 60)
+}
+
+// Use leantube's measured-line approach for a three-line description.
+plot_excerpt :: proc(text: string) -> string {
+	context.allocator = context.temp_allocator
+	value := ttf.CreateText(nil, fonts[1], raw_data(text), c.size_t(len(text)))
+	if value == nil {return ""}
+	defer ttf.DestroyText(value)
+	if !ttf.SetTextWrapWidth(value, 860) {return ""}
+	height: c.int
+	if !ttf.GetTextSize(value, nil, &height) {return ""}
+	if height <= ttf.GetFontHeight(fonts[1]) * 3 {return text}
+	line: ttf.SubString
+	if !ttf.GetTextSubStringForLine(value, 2, &line) {return ""}
+	ending, _ := fit_text(fonts[1], text[line.offset:line.offset + line.length], 860, true)
+	return strings.concatenate({text[:line.offset], ending})
+}
+
+// As in leantube, fit UTF-8 text with SDL_ttf measurements.
+fit_text :: proc(
+	font: ^ttf.Font,
+	text: string,
+	width: c.int,
+	continued: bool = false,
+) -> (
+	string,
+	bool,
+) {
+	if text == "" || width <= 0 {return "", false}
+	measured: c.int
+	if !ttf.GetStringSize(
+		font,
+		raw_data(text),
+		c.size_t(len(text)),
+		&measured,
+		nil,
+	) {return "", false}
+	if !continued && measured <= width {return text, false}
+	ELLIPSIS: string : "…"
+	ellipsis_width: c.int
+	if !ttf.GetStringSize(
+		font,
+		raw_data(ELLIPSIS),
+		len(ELLIPSIS),
+		&ellipsis_width,
+		nil,
+	) {return "", false}
+	if ellipsis_width > width {return "", false}
+	length: c.size_t
+	if width > ellipsis_width {
+		if !ttf.MeasureString(
+			font,
+			raw_data(text),
+			c.size_t(len(text)),
+			width - ellipsis_width,
+			nil,
+			&length,
+		) {return "", false}
+	}
+	return strings.concatenate({strings.trim_right_space(text[:int(length)]), ELLIPSIS}), true
+}

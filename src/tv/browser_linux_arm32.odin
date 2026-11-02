@@ -1,0 +1,40 @@
+package main
+
+import ui "../browser"
+import "../nfs"
+import sdl "vendor:sdl3"
+
+handle_remote :: proc(key: sdl.Keycode, repeated: bool) {
+	back := key == sdl.K_ESCAPE || key == sdl.K_AC_BACK
+	if repeated && back && session == nil {return}
+	if library_mode && session == nil {
+		ui.handle_key(key)
+		library_dirty = true
+		if !ui.running {running = false}
+		return
+	}
+	if back {
+		if library_mode {if stop_player() {ui.notice = ""; library_dirty = true}} else {running = false}
+		return
+	}
+	switch key {
+	case sdl.K_RETURN, sdl.K_SPACE:
+		if !repeated {set_paused(!paused)}
+	case sdl.K_LEFT:
+		start_player(max(0, position - 10))
+	case sdl.K_RIGHT:
+		start_player(position + 10)
+	}
+}
+
+nfs_media_url :: proc(path: string) -> string {return nfs.file_url(
+		library_config.export_url,
+		path,
+	)}
+
+clear_video_surface :: proc(renderer: ^sdl.Renderer) {
+	if library_mode {submit_artwork(false)}
+	_ = sdl.SetRenderDrawColor(renderer, 0, 0, 0, 0)
+	_ = sdl.RenderClear(renderer)
+	_ = sdl.RenderPresent(renderer)
+}

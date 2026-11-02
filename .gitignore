@@ -1,0 +1,4 @@
+build/
+.cache/
+vendor/clay/linux/*.a
+app/tv/library.json

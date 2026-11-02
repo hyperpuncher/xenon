@@ -1,0 +1,16 @@
+{
+	"id": "org.hyperpuncher.xenon",
+	"version": "0.1.0",
+	"vendor": "hyperpuncher",
+	"type": "native",
+	"main": "xenon",
+	"title": "Xenon",
+	"icon": "icon.png",
+	"iconColor": "#000000",
+	"resolution": "1920x1080",
+	"transparent": true,
+	"nativeLifeCycleInterfaceVersion": 2,
+	"supportQuickStart": false,
+	"handlesRelaunch": true,
+	"requiredMemory": 128
+}
