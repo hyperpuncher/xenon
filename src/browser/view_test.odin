@@ -150,4 +150,11 @@ browser_navigation_and_artwork_render_without_a_tv :: proc(t: ^testing.T) {
 	width: c.int
 	assert(ttf.GetStringSize(fonts[0], raw_data(fitted), c.size_t(len(fitted)), &width, nil))
 	testing.expect(t, width <= 140)
+
+	// Reopening must not use the previous layout arena or text engine.
+	close()
+	if testing.expect(t, init(renderer)) {
+		refresh_items()
+		testing.expect(t, draw(renderer))
+	}
 }

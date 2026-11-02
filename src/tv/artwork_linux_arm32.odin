@@ -151,8 +151,7 @@ close_artwork :: proc() {
 	sync.cond_broadcast(&artwork.changed)
 	sync.mutex_unlock(&artwork.mutex)
 	for &slot in artwork.slots {
-		if slot.worker !=
-		   nil {thread.join(slot.worker); thread.destroy(slot.worker); slot.worker = nil}
+		if slot.worker != nil {thread.destroy(slot.worker); slot.worker = nil}
 		if slot.surface != nil {sdl.DestroySurface(slot.surface); slot.surface = nil}
 	}
 	delete(artwork.error)

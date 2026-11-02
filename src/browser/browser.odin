@@ -3,7 +3,6 @@ package browser
 import clay "../../vendor/clay"
 import "../library"
 import "core:fmt"
-import vm "core:mem/virtual"
 import "core:slice"
 import "core:strings"
 import sdl "vendor:sdl3"
@@ -95,12 +94,8 @@ handle_key :: proc(key: sdl.Keycode) {
 }
 
 desktop :: proc(root: string, output: string = "") -> bool {
-	arena: vm.Arena
-	defer vm.arena_destroy(&arena)
-	{
-		context.allocator = vm.arena_allocator(&arena)
-		catalog = library.scan(strings.trim_right(root, "/"))
-	}
+	catalog = library.scan(strings.trim_right(root, "/"))
+	defer library.destroy(&catalog)
 	for issue in catalog.issues {fmt.eprintln(issue)}
 	if len(catalog.items) == 0 {fmt.eprintln("no library items found"); return false}
 	refresh_items()

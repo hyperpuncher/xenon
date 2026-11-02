@@ -10,6 +10,7 @@ play_request: string
 notice: string
 
 init :: proc(renderer: ^sdl.Renderer) -> bool {
+	layout_failed = false
 	if !sdl.SetRenderLogicalPresentation(renderer, 1920, 1080, .LETTERBOX) ||
 	   !ttf.Init() {return false}
 	for i in 0 ..< len(FONT_SIZES) {fonts[i] = open_font(i); if fonts[i] == nil {return false}}
@@ -31,6 +32,7 @@ close :: proc() {
 	if text_engine != nil {ttf.DestroyRendererTextEngine(text_engine); text_engine = nil}
 	for &font in fonts {if font != nil {ttf.CloseFont(font); font = nil}}
 	ttf.Quit()
+	clay.SetCurrentContext(nil)
 	delete(layout_memory); layout_memory = nil
 	delete(visible); visible = nil
 	delete(seasons); seasons = nil

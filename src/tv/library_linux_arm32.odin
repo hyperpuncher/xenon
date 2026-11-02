@@ -194,8 +194,7 @@ close_library :: proc() {
 	sync.cond_signal(&library_load.changed)
 	sync.mutex_unlock(&library_load.mutex)
 	close_artwork()
-	if library_load.worker !=
-	   nil {thread.join(library_load.worker); thread.destroy(library_load.worker)}
+	if library_load.worker != nil {thread.destroy(library_load.worker)}
 	library.destroy(&library_load.episodes)
 	library.destroy(&library_load.catalog)
 	ui.catalog = {}
