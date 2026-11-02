@@ -7,6 +7,8 @@ revision: `dfba721b85420ccabf91dac65be73984bf1865f9`
 this interface comes from the upstream SMP wrapper through LeanTube. LeanTube
 adds playback rate and installed video capability queries. optional LG
 functions use weak references and return false when unavailable.
+xenon adds flush, decode-time, and segment calls for in-place seeking.
+the seek sequence stays in Odin.
 
 license: LGPL-3.0. the license and the GNU GPL version 3 text are included.
 

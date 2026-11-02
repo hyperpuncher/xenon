@@ -1,5 +1,6 @@
 package main
 
+import ui "../browser"
 import "../nfs"
 import p "../playback"
 import "base:runtime"
@@ -23,6 +24,9 @@ foreign starfish {
 	notifyForeground :: proc(_: ^Starfish) -> bool ---
 	play :: proc(_: ^Starfish) -> bool ---
 	pause :: proc(_: ^Starfish) -> bool ---
+	flush :: proc(_: ^Starfish) -> bool ---
+	setTimeToDecode :: proc(_: ^Starfish, _: cstring) -> bool ---
+	sendSegment :: proc(_: ^Starfish) -> bool ---
 	pushEOS :: proc(_: ^Starfish) -> bool ---
 	videoLimits :: proc(_: cstring, _: ^c.int, _: ^c.int, _: ^c.int) -> bool ---
 	unload :: proc(_: ^Starfish) -> bool ---
@@ -34,8 +38,11 @@ Decoder_Status :: struct {
 status: Decoder_Status
 session: ^p.Session
 api: ^Starfish
-position, requested_start: f64
-paused, bound, sent_eos: bool
+position, requested_start, duration: f64
+controls_until: u64
+controls_dirty, controls_visible: bool
+paused, bound, sent_eos, seek_pending: bool
+seek_started_at, seek_due_at: u64
 last_play, progress_at: u64
 play_error: string
 
@@ -81,20 +88,50 @@ stop_player :: proc() -> bool {
 	if session != nil {p.reader_cancel(session.reader)}
 	ok := close_decoder()
 	p.close(session); session = nil
+	controls_visible, controls_dirty = false, false
+	seek_pending = false
+	seek_due_at, seek_started_at = 0, 0
+	duration = 0
 	return ok
+}
+
+show_controls :: proc() {
+	controls_until = sdl.GetTicks() + 4000
+	controls_dirty = true
 }
 
 start_player :: proc(start: f64) {
 	if !stop_player() {return}
-	position, requested_start = start, start
+	show_controls()
+	play_error = ""
+	position, requested_start, duration = start, start, 0
 	status = {
 		frame_ns = -1,
 	}
-	bound, sent_eos = false, false
+	bound, sent_eos, seek_pending = false, false, false
+	seek_started_at = 0
 	last_play = 0
 	progress_at = sdl.GetTicks()
 	session = p.open(source, start, audio_stream)
-	if session == nil {play_error = "reader could not start"; running = false}
+	if session == nil {
+		play_error = "reader could not start"
+		if library_mode {ui.notice = play_error; library_dirty = true} else {running = false}
+	}
+}
+
+seek_player :: proc(target: f64) {
+	target := target
+	if session == nil {return}
+	if duration > 0 {target = ui.seek_position(target, 0, duration)}
+	if api != nil && !seek_pending {_ = pause(api)}
+	position, requested_start = target, target
+	seek_pending = true
+	sent_eos = false
+	seek_started_at = sdl.GetTicks()
+	// Combine held-key repeats before touching the reader or decoder.
+	seek_due_at = seek_started_at + 150
+	progress_at = seek_started_at
+	show_controls()
 }
 
 open_decoder :: proc(info: p.Info) -> bool {
@@ -212,6 +249,14 @@ feed_track :: proc(track: int) -> bool {
 
 poll_player :: proc() {
 	if session == nil {return}
+	if seek_due_at != 0 {
+		if sdl.GetTicks() < seek_due_at {return}
+		seek_due_at = 0
+		if !p.seek(
+			session,
+			requested_start,
+		) {play_error = "reader seek failed"; running = false; return}
+	}
 	if sync.atomic_load(&status.error) !=
 	   0 {play_error = "native decoder rejected the stream"; running = false; return}
 	sync.mutex_lock(&session.mutex)
@@ -219,7 +264,8 @@ poll_player :: proc() {
 	if session.error !=
 	   0 {play_error = string(p.reader_error(session.error)); fmt.eprintln("reader error:", session.error, "stage:", session.reader.stage); if session.reader.nfs != nil {fmt.eprintln("NFS:", string(nfs.nfs_get_error(session.reader.nfs)))}; running = false; return}
 	if !session.ready {return}
-	if api == nil {
+	duration = session.info.duration
+	if api == nil || seek_pending {
 		ready := true
 		for &packets in session.packets {
 			if queue.len(packets) == 0 {ready = false; break}
@@ -228,9 +274,30 @@ poll_player :: proc() {
 			   tail.pts + tail.duration - max(requested_start, head.pts) < 0.5 {ready = false}
 		}
 		if !ready {return}
-		if !open_decoder(
-			session.info,
-		) {if play_error == "" {play_error = "decoder load failed"}; running = false; return}
+		if api == nil {
+			if !open_decoder(
+				session.info,
+			) {if play_error == "" {play_error = "decoder load failed"}; running = false; return}
+		} else {
+			// Flush only when the new packets are ready. Keep the display bound
+			// and the last frame visible while the reader seeks in the background.
+			body := fmt.caprintf(`{{"position":%d}}`, i64(requested_start * 1e9))
+			ok := flush(api) && setTimeToDecode(api, body) && sendSegment(api)
+			delete(body)
+			if !ok {play_error = "native seek failed"; running = false; return}
+		}
+		if seek_pending {
+			sync.atomic_store(&status.frame_ns, -1)
+			sync.atomic_store(&status.playing, 0)
+			sync.atomic_store(&status.ended, 0)
+			last_play = 0
+			seek_pending = false
+			fmt.printf(
+				"player seek prepared_ms=%d target=%.3f\n",
+				sdl.GetTicks() - seek_started_at,
+				requested_start,
+			)
+		}
 	}
 	if sync.atomic_load(&status.loaded) != 0 && !bound {
 		task: c.long
@@ -243,6 +310,14 @@ poll_player :: proc() {
 	   !feed_track(0) {play_error = "decoder packet feed failed"; running = false; return}
 	frame := sync.atomic_load(&status.frame_ns)
 	if frame >= 0 {
+		if seek_started_at != 0 {
+			fmt.printf(
+				"player seek first_frame_ms=%d target=%.3f\n",
+				sdl.GetTicks() - seek_started_at,
+				requested_start,
+			)
+			seek_started_at = 0
+		}
 		next := max(position, f64(frame) / 1e9)
 		if next > position {progress_at = sdl.GetTicks()}
 		position = next
@@ -259,14 +334,17 @@ poll_player :: proc() {
 	   queue.len(session.packets[0]) == 0 &&
 	   queue.len(session.packets[1]) == 0 &&
 	   !sent_eos {
+		// Discard end events from an earlier segment before sending real EOF.
+		sync.atomic_store(&status.ended, 0)
 		sent_eos = pushEOS(api)
 	}
-	if sync.atomic_load(&status.ended) != 0 {running = false}
+	if sent_eos && sync.atomic_load(&status.ended) != 0 {running = false}
 	if paused {progress_at = sdl.GetTicks()}
 	if sdl.GetTicks() - progress_at > 45000 {play_error = "playback timed out"; running = false}
 }
 
 set_paused :: proc(value: bool) {
+	show_controls()
 	if api != nil && value {_ = pause(api)}
 	paused = value
 }

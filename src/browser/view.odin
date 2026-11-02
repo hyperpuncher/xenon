@@ -10,11 +10,12 @@ import "core:strings"
 import sdl "vendor:sdl3"
 import ttf "vendor:sdl3/ttf"
 
-FONT_SIZES := [3]u16{26, 32, 76}
-fonts: [3]^ttf.Font
+FONT_SIZES := [4]u16{26, 32, 76, 32}
+fonts: [4]^ttf.Font
 text_engine: ^ttf.TextEngine
 
 open_font :: proc(style: int) -> ^ttf.Font {
+	if style == 3 {return ttf.OpenFont("app/fonts/GeistMono-Regular.ttf", f32(FONT_SIZES[style]))}
 	if style != 2 {return ttf.OpenFont("app/fonts/Geist.ttf", f32(FONT_SIZES[style]))}
 	properties := sdl.CreateProperties()
 	if properties == 0 {return nil}
@@ -219,8 +220,8 @@ layout :: proc(renderer: ^sdl.Renderer) {
 						if value == "" {continue}
 						if !first {label("•", 0, MUTED)}
 						first = false
-						if i ==
-						   0 {quality_badge(value)} else if i == 2 {rating(renderer, value)} else {label(value, 0, MUTED, .None)}
+						if i <
+						   2 {quality_badge(value)} else if i == 2 {rating(renderer, value)} else {label(value, 0, MUTED, .None)}
 					}
 				}
 				if item.kind ==
@@ -377,8 +378,15 @@ draw :: proc(renderer: ^sdl.Renderer) -> bool {
 	   !render_hero(renderer) {return false}
 	clay.BeginLayout()
 	layout(renderer)
-	commands := clay.EndLayout(0)
+	return render_commands(renderer, clay.EndLayout(0))
+}
+
+render_commands :: proc(
+	renderer: ^sdl.Renderer,
+	input: clay.ClayArray(clay.RenderCommand),
+) -> bool {
 	if layout_failed {return false}
+	commands := input
 	clips: [dynamic]sdl.Rect
 	defer delete(clips)
 	defer sdl.SetRenderClipRect(renderer, nil)
@@ -403,25 +411,6 @@ draw :: proc(renderer: ^sdl.Renderer) -> bool {
 				   u8(color[3]),
 			   ) ||
 			   !sdl.RenderFillRect(renderer, &rect) {return false}
-		case .Border:
-			data := cmd.renderData.border
-			color := data.color
-			if !sdl.SetRenderDrawColor(
-				renderer,
-				u8(color[0]),
-				u8(color[1]),
-				u8(color[2]),
-				u8(color[3]),
-			) {return false}
-			for inset in 0 ..< int(data.width.left) {
-				border := sdl.FRect {
-					rect.x + f32(inset),
-					rect.y + f32(inset),
-					rect.w - f32(inset * 2),
-					rect.h - f32(inset * 2),
-				}
-				if !sdl.RenderRect(renderer, &border) {return false}
-			}
 		case .Image:
 			texture := cast(^sdl.Texture)cmd.renderData.image.imageData
 			if texture == nil {continue}

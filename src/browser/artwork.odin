@@ -30,6 +30,8 @@ clear_images :: proc() {
 	for entry in images {if entry.texture != nil {sdl.DestroyTexture(entry.texture)}; delete(entry.path)}
 	delete(images); images = nil
 	if hero_fade != nil {sdl.DestroyTexture(hero_fade); hero_fade = nil}
+	if player_fade_texture !=
+	   nil {sdl.DestroyTexture(player_fade_texture); player_fade_texture = nil}
 	image_request_count = 0
 	spinner_texture = nil
 }

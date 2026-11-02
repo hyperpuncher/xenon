@@ -13,7 +13,8 @@ init :: proc(renderer: ^sdl.Renderer) -> bool {
 	layout_failed = false
 	if !sdl.SetRenderLogicalPresentation(renderer, 1920, 1080, .LETTERBOX) ||
 	   !ttf.Init() {return false}
-	for i in 0 ..< len(FONT_SIZES) {fonts[i] = open_font(i); if fonts[i] == nil {return false}}
+	// Player numbers use a separate font, opened only when playback starts.
+	for i in 0 ..< 3 {fonts[i] = open_font(i); if fonts[i] == nil {return false}}
 	text_engine = ttf.CreateRendererTextEngine(renderer)
 	if text_engine == nil {return false}
 	clay.SetMaxElementCount(1024)

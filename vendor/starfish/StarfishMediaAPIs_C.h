@@ -72,6 +72,10 @@ bool StarfishMediaAPIs_play(StarfishMediaAPIs_C *api);
 bool StarfishMediaAPIs_setPlayRate(StarfishMediaAPIs_C *api, const char *message);
 bool StarfishMediaAPIs_videoLimits(const char *codec, int32_t *width, int32_t *height, int32_t *fps);
 
+bool StarfishMediaAPIs_flush(StarfishMediaAPIs_C *api);
+bool StarfishMediaAPIs_setTimeToDecode(StarfishMediaAPIs_C *api, const char *message);
+bool StarfishMediaAPIs_sendSegment(StarfishMediaAPIs_C *api);
+
 bool StarfishMediaAPIs_pushEOS(StarfishMediaAPIs_C *api);
 
 bool StarfishMediaAPIs_setHdrInfo(StarfishMediaAPIs_C *api, const char *message);

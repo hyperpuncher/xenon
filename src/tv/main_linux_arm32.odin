@@ -19,7 +19,7 @@ audio_stream: i32 = -1
 running := true
 registered: bool
 interrupted: i32
-initial_position, test_seconds: f64
+test_seconds: f64
 pending: enum {
 	None,
 	Open,
@@ -101,7 +101,7 @@ write_state :: proc(closed: bool = false) {
 	title := ""
 	if len(ui.visible) > 0 {title = ui.catalog.items[ui.visible[ui.selected]].title}
 	data := fmt.aprintf(
-		`{{"position":%.3f,"paused":%v,"loaded":%v,"updates":%d,"dropped":%d,"error":%d,"closed":%v,"library":%v,"items":%d,"notice":%q,"selected":%d,"detail":%v,"title":%q,"frame_ms":%d,"season":%d,"visible":%d,"loading":%v}}` +
+		`{{"position":%.3f,"paused":%v,"loaded":%v,"updates":%d,"dropped":%d,"error":%d,"closed":%v,"library":%v,"items":%d,"notice":%q,"selected":%d,"detail":%v,"title":%q,"frame_ms":%d,"season":%d,"visible":%d,"loading":%v,"duration":%.3f,"controls":%v}}` +
 		"\n",
 		position,
 		paused,
@@ -120,6 +120,8 @@ write_state :: proc(closed: bool = false) {
 		ui.season,
 		len(ui.visible),
 		ui.loading,
+		duration,
+		controls_visible,
 	)
 	defer delete(data)
 	_ = os.write_entire_file("/tmp/xenon-state.json", data, {.Read_User, .Write_User})
@@ -213,13 +215,13 @@ run :: proc() -> bool {
 	if !sdl.SetRenderDrawColor(renderer, 0, 0, 0, 0) ||
 	   !sdl.RenderClear(renderer) ||
 	   !sdl.RenderPresent(renderer) {return false}
+	ui_initialized = true
+	if !ui.init(renderer) {fmt.eprintln(sdl.GetError()); return false}
 	if library_mode {
-		ui_initialized = true
-		if !ui.init(renderer) {fmt.eprintln(sdl.GetError()); return false}
 		start_library()
 		library_dirty = true
 	}
-	last_state, last_animation_frame: u64
+	last_state, last_animation_frame, last_controls_frame: u64
 	begun := sdl.GetTicks()
 	for running && !window_closing && window_visible && sync.atomic_load(&interrupted) == 0 {
 		poll_services()
@@ -230,7 +232,7 @@ run :: proc() -> bool {
 			start_player(pending_position)
 			if library_mode {clear_video_surface(renderer)}
 		case .Seek:
-			start_player(pending_position)
+			seek_player(pending_position)
 		case .Pause:
 			set_paused(true)
 		case .Resume:
@@ -245,10 +247,29 @@ run :: proc() -> bool {
 				case .QUIT:
 					running = false
 				case .KEY_DOWN:
-					handle_remote(
-						event.key.raw == 412 ? sdl.K_AC_BACK : event.key.key,
-						event.key.repeat,
-					)
+					_ = ui.player_pointer(renderer, -1, -1, false)
+					handle_remote(ui.input_key(event.key.raw, event.key.key), event.key.repeat)
+				case .MOUSE_MOTION:
+					if session != nil {
+						_ = ui.player_pointer(
+							renderer,
+							event.motion.x,
+							event.motion.y,
+							.LEFT in event.motion.state,
+						)
+						show_controls()
+					}
+				case .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP:
+					if session != nil && event.button.button == sdl.BUTTON_LEFT {
+						hovered := ui.player_pointer(
+							renderer,
+							event.button.x,
+							event.button.y,
+							event.button.down,
+						)
+						show_controls()
+						if event.button.down && hovered {set_paused(!paused)}
+					}
 				}
 				if !sdl.PollEvent(&event) {break}
 			}
@@ -267,6 +288,25 @@ run :: proc() -> bool {
 			poll_player()
 			if library_mode && !running {
 				if stop_player() {running = true; ui.notice = play_error; library_dirty = true}
+			}
+		}
+		if session != nil && running {
+			now := sdl.GetTicks()
+			buffering :=
+				seek_pending ||
+				sync.atomic_load(&status.loaded) == 0 ||
+				(!paused && (sync.atomic_load(&status.frame_ns) < 0 || now - progress_at >= 1500))
+			visible := paused || buffering || now < controls_until
+			if controls_dirty ||
+			   visible != controls_visible ||
+			   (visible && now - last_controls_frame >= (buffering ? 33 : 250)) {
+				if !ui.draw_player(
+					renderer,
+					{position, duration, paused, buffering, visible},
+				) {fmt.eprintln(sdl.GetError()); return false}
+				controls_visible = visible
+				controls_dirty = false
+				last_controls_frame = now
 			}
 		}
 		if library_mode &&

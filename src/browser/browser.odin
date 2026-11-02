@@ -142,11 +142,8 @@ desktop :: proc(root: string, output: string = "") -> bool {
 			case .QUIT:
 				running = false
 			case .KEY_DOWN:
-				if !event.key.repeat ||
-				   (event.key.key != sdl.K_ESCAPE &&
-						   event.key.key != sdl.K_AC_BACK &&
-						   event.key.raw != 412) {
-					key := event.key.raw == 412 ? sdl.K_AC_BACK : event.key.key
+				key := input_key(event.key.raw, event.key.key)
+				if !event.key.repeat || (key != sdl.K_ESCAPE && key != sdl.K_AC_BACK) {
 					handle_key(key)
 				}
 			case .MOUSE_BUTTON_DOWN:

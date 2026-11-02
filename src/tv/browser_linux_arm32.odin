@@ -5,7 +5,7 @@ import "../nfs"
 import sdl "vendor:sdl3"
 
 handle_remote :: proc(key: sdl.Keycode, repeated: bool) {
-	back := key == sdl.K_ESCAPE || key == sdl.K_AC_BACK
+	back := key == sdl.K_ESCAPE || key == sdl.K_AC_BACK || key == sdl.K_MEDIA_STOP
 	if repeated && back && session == nil {return}
 	if library_mode && session == nil {
 		ui.handle_key(key)
@@ -17,13 +17,20 @@ handle_remote :: proc(key: sdl.Keycode, repeated: bool) {
 		if library_mode {if stop_player() {ui.notice = ""; library_dirty = true}} else {running = false}
 		return
 	}
+	show_controls()
 	switch key {
-	case sdl.K_RETURN, sdl.K_SPACE:
+	case sdl.K_RETURN, sdl.K_KP_ENTER, sdl.K_SPACE, sdl.K_MEDIA_PLAY_PAUSE:
 		if !repeated {set_paused(!paused)}
-	case sdl.K_LEFT:
-		start_player(max(0, position - 10))
-	case sdl.K_RIGHT:
-		start_player(position + 10)
+	case sdl.K_MEDIA_PLAY:
+		if !repeated {set_paused(false)}
+	case sdl.K_MEDIA_PAUSE:
+		if !repeated {set_paused(true)}
+	case sdl.K_LEFT, sdl.K_MEDIA_REWIND:
+		if target := ui.seek_position(position, -10, duration);
+		   target != position {seek_player(target)}
+	case sdl.K_RIGHT, sdl.K_MEDIA_FAST_FORWARD:
+		if target := ui.seek_position(position, 10, duration);
+		   target != position {seek_player(target)}
 	}
 }
 
