@@ -1,6 +1,5 @@
 package browser
 
-import clay "../../vendor/clay"
 import "../library"
 import "core:fmt"
 import "core:slice"
@@ -142,40 +141,31 @@ desktop :: proc(root: string, output: string = "") -> bool {
 			case .QUIT:
 				running = false
 			case .KEY_DOWN:
+				_ = set_pointer(renderer, -1, -1, false)
 				key := input_key(event.key.raw, event.key.key)
 				if !event.key.repeat || (key != sdl.K_ESCAPE && key != sdl.K_AC_BACK) {
 					handle_key(key)
 				}
-			case .MOUSE_BUTTON_DOWN:
-				x, y: f32
-				if event.button.button == sdl.BUTTON_LEFT &&
-				   sdl.RenderCoordinatesFromWindow(
-					   renderer,
-					   event.button.x,
-					   event.button.y,
-					   &x,
-					   &y,
-				   ) {
-					clay.SetPointerState({x, y}, true)
-					if !detail && series_index < 0 {
-						for kind in ([]library.Kind{.Movie, .Series}) {
-							if clay.PointerOver(clay.ID("tab", u32(kind))) {
-								tab = kind; selected = 0; tabs_focused = false; refresh_items()
-							}
-						}
-					}
-					if !detail {
-						if series_index >=
-						   0 {for value in seasons {if clay.PointerOver(clay.ID("season", u32(value))) {choose_season(value); season_focused = false}}}
-						start := rail_start()
-						for i in start ..< rail_end() {
-							if clay.PointerOver(
-								clay.ID("card", u32(i)),
-							) {selected = i; activate(); break}
-						}
-					}
-					clay.SetPointerState({-1, -1}, false)
+			case .MOUSE_MOTION:
+				library_pointer(
+					renderer,
+					event.motion.x,
+					event.motion.y,
+					.LEFT in event.motion.state,
+					false,
+				)
+			case .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP:
+				if event.button.button == sdl.BUTTON_LEFT {
+					library_pointer(
+						renderer,
+						event.button.x,
+						event.button.y,
+						event.button.down,
+						event.button.down,
+					)
 				}
+			case .WINDOW_MOUSE_LEAVE:
+				_ = set_pointer(renderer, -1, -1, false)
 			}
 			if !sdl.PollEvent(&event) {break}
 		}

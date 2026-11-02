@@ -63,10 +63,7 @@ player_fade :: proc(renderer: ^sdl.Renderer) -> bool {
 }
 
 player_pointer :: proc(renderer: ^sdl.Renderer, x, y: f32, down: bool) -> bool {
-	point: clay.Vector2
-	if !sdl.RenderCoordinatesFromWindow(renderer, x, y, &point[0], &point[1]) {return false}
-	clay.SetPointerState(point, down)
-	return clay.PointerOver(clay.ID("player-toggle"))
+	return set_pointer(renderer, x, y, down) && clay.PointerOver(clay.ID("player-toggle"))
 }
 
 draw_player :: proc(renderer: ^sdl.Renderer, view: Player_View) -> bool {

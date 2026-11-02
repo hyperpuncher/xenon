@@ -1,5 +1,7 @@
 package browser
 
+import clay "../../vendor/clay"
+import "../library"
 import sdl "vendor:sdl3"
 
 // LG's XKB keycodes include an offset of 8 that Wayland does not send.
@@ -13,4 +15,37 @@ input_key :: proc(raw: u16, logical: sdl.Keycode) -> sdl.Keycode {
 		return sdl.K_MEDIA_PAUSE
 	}
 	return logical
+}
+
+set_pointer :: proc(renderer: ^sdl.Renderer, x, y: f32, down: bool) -> bool {
+	point: clay.Vector2
+	if !sdl.RenderCoordinatesFromWindow(renderer, x, y, &point[0], &point[1]) {return false}
+	clay.SetPointerState(point, down)
+	return true
+}
+
+library_pointer :: proc(renderer: ^sdl.Renderer, x, y: f32, down, click: bool) {
+	if !set_pointer(renderer, x, y, down) || !click || detail {return}
+	for kind in ([]library.Kind{.Movie, .Series}) {
+		if !clay.PointerOver(clay.ID("tab", u32(kind))) {continue}
+		if series_index >= 0 {back()}
+		if tab != kind {tab = kind; selected = 0; refresh_items()}
+		tabs_focused = false
+		return
+	}
+	if series_index >= 0 {
+		for value in seasons {
+			if !clay.PointerOver(clay.ID("season", u32(value))) {continue}
+			choose_season(value)
+			season_focused = false
+			return
+		}
+	}
+	for i in rail_start() ..< rail_end() {
+		if !clay.PointerOver(clay.ID("card", u32(i))) {continue}
+		selected = i
+		tabs_focused, season_focused = false, false
+		activate()
+		return
+	}
 }

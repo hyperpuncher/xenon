@@ -1,6 +1,8 @@
 #+test
 package browser
 
+import clay "../../vendor/clay"
+import "../library"
 import "core:testing"
 import sdl "vendor:sdl3"
 
@@ -17,4 +19,99 @@ remote_media_keys_use_the_lg_keymap :: proc(t: ^testing.T) {
 		sdl.Keycode(sdl.K_MEDIA_PLAY_PAUSE),
 	)
 	testing.expect_value(t, input_key(105, sdl.K_LEFT), sdl.Keycode(sdl.K_LEFT))
+}
+
+point_at :: proc(t: ^testing.T, renderer: ^sdl.Renderer, id: clay.ElementId, click: bool) {
+	element := clay.GetElementData(id)
+	if !testing.expect(t, element.found) {return}
+	box := element.boundingBox
+	x, y: f32
+	assert(
+		sdl.RenderCoordinatesToWindow(
+			renderer,
+			box.x + box.width / 2,
+			box.y + box.height / 2,
+			&x,
+			&y,
+		),
+	)
+	library_pointer(renderer, x, y, click, click)
+	if click {library_pointer(renderer, x, y, false, false)}
+}
+
+@(test)
+library_pointer_activates_cards_tabs_and_seasons :: proc(t: ^testing.T) {
+	defer {
+		delete(catalog.items); catalog = {}
+		selected = 0; series_index = -1; series_selection = 0
+		tab = .Movie; detail = false; tabs_focused = false
+		season = -1; season_focused = false; loading = false
+		play_enabled = false; play_request = ""
+	}
+	append(
+		&catalog.items,
+		library.Item{kind = .Movie, title = "first", media_path = "/movies/first.mkv"},
+		library.Item{kind = .Movie, title = "second", media_path = "/movies/second.mkv"},
+		library.Item{kind = .Series, title = "show", directory = "/tv/show"},
+		library.Item {
+			kind = .Episode,
+			title = "early",
+			directory = "/tv/show/Season 2",
+			season = 2,
+			episode = 1,
+			media_path = "/tv/show/early.mkv",
+		},
+		library.Item {
+			kind = .Episode,
+			title = "late",
+			directory = "/tv/show/Season 10",
+			season = 10,
+			episode = 1,
+			media_path = "/tv/show/late.mkv",
+		},
+	)
+	play_enabled = true
+	refresh_items()
+
+	// Exercise the same input path with scaled, letterboxed coordinates.
+	surface := sdl.CreateSurface(1280, 800, .RGBA32)
+	assert(surface != nil)
+	defer sdl.DestroySurface(surface)
+	renderer := sdl.CreateSoftwareRenderer(surface)
+	assert(renderer != nil)
+	defer sdl.DestroyRenderer(renderer)
+	defer close()
+	assert(init(renderer))
+	assert(draw(renderer))
+	point_at(t, renderer, clay.ID("card", 1), false)
+	testing.expect(t, selected == 0, "hover must not move the rail")
+	testing.expect_value(t, play_request, "")
+	point_at(t, renderer, clay.ID("card", 1), true)
+	testing.expect_value(t, selected, 1)
+	testing.expect_value(t, play_request, "/movies/second.mkv")
+	play_request = ""
+
+	point_at(t, renderer, clay.ID("tab", u32(library.Kind.Series)), true)
+	testing.expect_value(t, tab, library.Kind.Series)
+	assert(draw(renderer))
+	point_at(t, renderer, clay.ID("card", 0), true)
+	testing.expect_value(t, series_index, 2)
+	testing.expect_value(t, season, 2)
+	assert(draw(renderer))
+	point_at(t, renderer, clay.ID("season", 10), true)
+	testing.expect_value(t, season, 10)
+	assert(draw(renderer))
+	point_at(t, renderer, clay.ID("card", 0), true)
+	testing.expect_value(t, play_request, "/tv/show/late.mkv")
+	play_request = ""
+
+	loading = true
+	point_at(t, renderer, clay.ID("tab", u32(library.Kind.Movie)), true)
+	testing.expect_value(t, tab, library.Kind.Movie)
+	testing.expect_value(t, series_index, -1)
+	testing.expect(t, !loading)
+	assert(draw(renderer))
+	library_pointer(renderer, -1, -1, true, true)
+	testing.expect_value(t, play_request, "")
+	_ = set_pointer(renderer, -1, -1, false)
 }

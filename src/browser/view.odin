@@ -146,10 +146,11 @@ layout :: proc(renderer: ^sdl.Renderer) {
 		) {
 			for kind in ([]library.Kind{.Movie, .Series}) {
 				focused := tab == kind
+				hovered := clay.PointerOver(clay.ID("tab", u32(kind)))
 				file := kind == .Movie ? "app/icons/film.svg" : "app/icons/tv.svg"
 				texture := texture_for(renderer, file, 108, 108)
 				if texture != nil {
-					color := focused ? TEXT : MUTED
+					color := focused || hovered ? TEXT : MUTED
 					_ = sdl.SetTextureColorMod(texture, u8(color[0]), u8(color[1]), u8(color[2]))
 				}
 				if clay.UI(clay.ID("tab", u32(kind)))(
@@ -168,7 +169,7 @@ layout :: proc(renderer: ^sdl.Renderer) {
 							sizing = {clay.SizingGrow(), clay.SizingGrow()},
 							childAlignment = {x = .Center, y = .Center},
 						},
-						backgroundColor = focused ? FOCUS : clay.Color{},
+						backgroundColor = focused || hovered ? FOCUS : clay.Color{},
 						cornerRadius = clay.CornerRadiusAll(19),
 					},
 					) {art(texture, 42, 42)}
@@ -282,7 +283,7 @@ layout :: proc(renderer: ^sdl.Renderer) {
 							sizing = {clay.SizingFixed(card_w), clay.SizingFixed(card_h)},
 							padding = clay.PaddingAll(6),
 						},
-						backgroundColor = i == selected && !tabs_focused && !season_focused ? TEXT : clay.Color{},
+						backgroundColor = i == selected && !tabs_focused && !season_focused ? TEXT : (clay.PointerOver(clay.ID("card", u32(i))) ? MUTED : clay.Color{}),
 						cornerRadius = clay.CornerRadiusAll(22),
 					},
 					) {
@@ -302,7 +303,11 @@ layout :: proc(renderer: ^sdl.Renderer) {
 										clay.SizingFixed(card_h - 32),
 									},
 								},
-								floating = {attachTo = .Parent, offset = {16, 16}},
+								floating = {
+									attachTo = .Parent,
+									offset = {16, 16},
+									pointerCaptureMode = .Passthrough,
+								},
 							},
 							) {label(catalog.items[visible[i]].title, 0)}
 						}

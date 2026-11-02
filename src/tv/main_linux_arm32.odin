@@ -249,29 +249,29 @@ run :: proc() -> bool {
 				case .QUIT:
 					running = false
 				case .KEY_DOWN:
-					_ = ui.player_pointer(renderer, -1, -1, false)
+					_ = ui.set_pointer(renderer, -1, -1, false)
 					handle_remote(ui.input_key(event.key.raw, event.key.key), event.key.repeat)
 				case .MOUSE_MOTION:
-					if session != nil {
-						_ = ui.player_pointer(
-							renderer,
-							event.motion.x,
-							event.motion.y,
-							.LEFT in event.motion.state,
-						)
-						show_controls()
-					}
+					handle_pointer(
+						renderer,
+						event.motion.x,
+						event.motion.y,
+						.LEFT in event.motion.state,
+						false,
+					)
 				case .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP:
-					if session != nil && event.button.button == sdl.BUTTON_LEFT {
-						hovered := ui.player_pointer(
+					if event.button.button == sdl.BUTTON_LEFT {
+						handle_pointer(
 							renderer,
 							event.button.x,
 							event.button.y,
 							event.button.down,
+							event.button.down,
 						)
-						show_controls()
-						if event.button.down && hovered {set_paused(!paused)}
 					}
+				case .WINDOW_MOUSE_LEAVE:
+					_ = ui.set_pointer(renderer, -1, -1, false)
+					library_dirty, controls_dirty = true, true
 				}
 				if !sdl.PollEvent(&event) {break}
 			}

@@ -46,6 +46,7 @@ season_tabs :: proc() {
 	start := max(0, season_index() - 2)
 	for value in seasons[start:min(start + 5, len(seasons))] {
 		active := value == season
+		hovered := clay.PointerOver(clay.ID("season", u32(value)))
 		if clay.UI(clay.ID("season", u32(value)))(
 		{
 			layout = {padding = clay.PaddingAll(3)},
@@ -56,10 +57,10 @@ season_tabs :: proc() {
 			if clay.UI()(
 			{
 				layout = {padding = {12, 12, 4, 4}},
-				backgroundColor = active ? FOCUS : clay.Color{},
+				backgroundColor = active || hovered ? FOCUS : clay.Color{},
 				cornerRadius = clay.CornerRadiusAll(9),
 			},
-			) {label(value == 0 ? "specials" : fmt.tprintf("season %d", value), 0, active ? TEXT : MUTED, .None)}
+			) {label(value == 0 ? "specials" : fmt.tprintf("season %d", value), 0, active || hovered ? TEXT : MUTED, .None)}
 		}
 	}
 }
