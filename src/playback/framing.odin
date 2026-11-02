@@ -26,6 +26,27 @@ aac_config :: proc(asc: [2]u8) -> (config: Aac_Config, ok: bool) {
 	if object != 2 || frequency >= 13 || channels == 0 || channels > 7 || asc[1] & 7 != 0 {return}
 	return {rates[frequency], channels == 7 ? 8 : int(channels)}, true
 }
+// Rebuild framing at open and after a seek so parameter sets are sent again.
+reset_framing :: proc(r: ^Reader) -> bool {
+	for &mux in r.mux {if mux != nil {avformat_free_context(mux); mux = nil}}
+	video_frame: cstring
+	switch r.info.video_codec {
+	case 1:
+		video_frame = "h264"
+	case 2:
+		video_frame = "hevc"
+	case 4:
+		video_frame = "obu"
+	}
+	formats := [2]cstring{video_frame, r.info.audio_codec == 1 ? cstring("adts") : nil}
+	for format, track in formats {
+		if format == nil {continue}
+		r.mux[track] = framing_muxer(r.format.streams[r.indices[track]].codecpar, format)
+		if r.mux[track] == nil {return false}
+	}
+	return true
+}
+
 framing_muxer :: proc(parameters: ^Codec_Parameters, name: cstring) -> ^AVFormatContext {
 	mux: ^AVFormatContext
 	if avformat_alloc_output_context2(&mux, nil, name, nil) < 0 {return nil}

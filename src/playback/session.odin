@@ -1,23 +1,24 @@
 package playback
 
 import queue "core:container/queue"
+import "core:math"
 import "core:strings"
 import "core:sync"
 import "core:thread"
 
-MAX_BYTES :: 16 * 1024 * 1024
+MAX_BYTES :: 150 * 1024 * 1024
+MAX_SECONDS :: 20.0
 Session :: struct {
-	reader:              ^Reader,
-	worker:              ^thread.Thread,
-	mutex:               sync.Mutex,
-	changed:             sync.Cond,
-	packets:             [2]queue.Queue(^Packet),
-	info:                Info,
-	ready, stopped, eof: bool,
-	error, audio_stream: i32,
-	bytes:               i64,
-	position:            f64,
-	start:               f64,
+	reader:                              ^Reader,
+	worker:                              ^thread.Thread,
+	mutex:                               sync.Mutex,
+	changed:                             sync.Cond,
+	packets:                             [2]queue.Queue(^Packet),
+	info:                                Info,
+	ready, stopped, eof, seek_requested: bool,
+	error, audio_stream:                 i32,
+	bytes:                               i64,
+	position, start:                     f64,
 }
 
 // One worker owns the demuxer. Hold mutex when reading shared state or queues.
@@ -35,35 +36,70 @@ open :: proc(source: string, position: f64 = 0, audio_stream: i32 = -1) -> ^Sess
 	return s
 }
 
+// Call with the mutex held, or after the worker has stopped.
+clear_packets :: proc(s: ^Session) {
+	for &packets in s.packets {
+		for queue.len(packets) > 0 {packet_free(queue.pop_front(&packets))}
+	}
+	s.bytes = 0
+}
+
+// Keep the NFS connection, demuxer, stream metadata, and seek index open.
+seek :: proc(s: ^Session, target: f64) -> bool {
+	if s == nil || target < 0 || math.is_nan(target) || math.is_inf(target) {return false}
+	sync.mutex_lock(&s.mutex)
+	defer sync.mutex_unlock(&s.mutex)
+	if s.stopped || s.error != 0 {return false}
+	clear_packets(s)
+	s.position, s.start = target, target
+	s.ready, s.eof, s.seek_requested = false, false, true
+	sync.cond_signal(&s.changed)
+	return true
+}
+
 work :: proc(worker: ^thread.Thread) {
 	s := cast(^Session)worker.data
-	result := reader_open(s.reader, s.audio_stream, s.start)
 	sync.mutex_lock(&s.mutex)
-	if result < 0 {s.error = result; sync.mutex_unlock(&s.mutex); return}
-	reader_info(s.reader, &s.info)
-	s.ready = true
+	start := s.start
 	sync.mutex_unlock(&s.mutex)
-	for {
-		packet := reader_next(s.reader, &result)
-		if packet == nil {
-			sync.mutex_lock(&s.mutex)
-			if !s.stopped {if result == EOF {s.eof = true} else {s.error = result}}
+	result := reader_open(s.reader, s.audio_stream, start)
+	sync.mutex_lock(&s.mutex)
+	defer sync.mutex_unlock(&s.mutex)
+	if result < 0 {s.error = result; return}
+	reader_info(s.reader, &s.info)
+	s.ready = !s.seek_requested
+	for !s.stopped {
+		if s.seek_requested {
+			target := s.start
+			s.seek_requested = false
 			sync.mutex_unlock(&s.mutex)
-			return
+			result = reader_seek(s.reader, target)
+			sync.mutex_lock(&s.mutex)
+			if s.seek_requested {continue}
+			if result < 0 {s.error = result; return}
+			s.ready = true
 		}
-		info: Packet_Info
-		packet_info(packet, &info)
-		if info.size >
-		   MAX_BYTES {packet_free(packet); sync.mutex_lock(&s.mutex); s.error = -12; sync.mutex_unlock(&s.mutex); return}
+		if s.eof {sync.cond_wait(&s.changed, &s.mutex); continue}
+		sync.mutex_unlock(&s.mutex)
+		packet := reader_next(s.reader, &result)
 		sync.mutex_lock(&s.mutex)
-		for !s.stopped && (s.bytes + i64(info.size) > MAX_BYTES || info.pts > s.position + 10) {
+		if s.stopped || s.seek_requested {packet_free(packet); continue}
+		if packet == nil {
+			if result != EOF {s.error = result; return}
+			s.eof = true
+			continue
+		}
+		info := packet.info
+		if info.size > MAX_BYTES {packet_free(packet); s.error = -12; return}
+		for !s.stopped &&
+		    !s.seek_requested &&
+		    (s.bytes + i64(info.size) > MAX_BYTES || info.pts > s.position + MAX_SECONDS) {
 			sync.cond_wait(&s.changed, &s.mutex)
 		}
-		if s.stopped {sync.mutex_unlock(&s.mutex); packet_free(packet); return}
+		if s.stopped || s.seek_requested {packet_free(packet); continue}
 		ok, _ := queue.push_back(&s.packets[info.track], packet)
-		if ok {s.bytes += i64(info.size)} else {s.error = -12; packet_free(packet)}
-		sync.mutex_unlock(&s.mutex)
-		if !ok {return}
+		if !ok {packet_free(packet); s.error = -12; return}
+		s.bytes += i64(info.size)
 	}
 }
 
@@ -81,10 +117,8 @@ stop :: proc(s: ^Session) {
 close :: proc(s: ^Session) {
 	if s == nil {return}
 	stop(s)
-	for &packets in s.packets {
-		for queue.len(packets) > 0 {packet_free(queue.pop_front(&packets))}
-		queue.destroy(&packets)
-	}
+	clear_packets(s)
+	for &packets in s.packets {queue.destroy(&packets)}
 	reader_close(s.reader)
 	thread.destroy(s.worker)
 	free(s)

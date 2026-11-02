@@ -18,7 +18,7 @@ stop_wakes_a_worker_at_the_read_ahead_limit :: proc(t: ^testing.T) {
 	for time.tick_since(started) < 5 * time.Second {
 		sync.mutex_lock(&session.mutex)
 		if queue.len(session.packets[0]) > 0 {
-			buffered = queue.back(&session.packets[0]).info.pts > 9
+			buffered = queue.back(&session.packets[0]).info.pts > 19
 		}
 		failed := session.error != 0
 		sync.mutex_unlock(&session.mutex)
@@ -29,7 +29,7 @@ stop_wakes_a_worker_at_the_read_ahead_limit :: proc(t: ^testing.T) {
 	testing.expect_value(t, session.error, 0)
 	testing.expect(t, buffered && !session.eof)
 	testing.expect(t, session.bytes > 0 && session.bytes <= MAX_BYTES)
-	if buffered {testing.expect(t, queue.back(&session.packets[0]).info.pts <= 10)}
+	if buffered {testing.expect(t, queue.back(&session.packets[0]).info.pts <= 20)}
 	sync.mutex_unlock(&session.mutex)
 	started = time.tick_now()
 	stop(session)

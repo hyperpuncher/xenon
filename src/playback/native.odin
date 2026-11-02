@@ -106,17 +106,16 @@ reader_open :: proc(r: ^Reader, audio_stream: i32, position: f64) -> i32 {
 	copy(r.info.audio_language[:15], metadata(audio.metadata, "language"))
 	video_codec, audio_codec :=
 		string(avcodec_get_name(vp.codec_id)), string(avcodec_get_name(ap.codec_id))
-	video_frame: cstring
 	switch video_codec {
 	case "h264":
 		if vp.profile == 110 {return HIGH10}
-		r.info.video_codec, video_frame = 1, "h264"
+		r.info.video_codec = 1
 	case "hevc":
-		r.info.video_codec, video_frame = 2, "hevc"
+		r.info.video_codec = 2
 	case "vp9":
 		r.info.video_codec = 3
 	case "av1":
-		r.info.video_codec, video_frame = 4, "obu"
+		r.info.video_codec = 4
 	case:
 		return UNSUPPORTED_VIDEO
 	}
@@ -126,8 +125,6 @@ reader_open :: proc(r: ^Reader, audio_stream: i32, position: f64) -> i32 {
 		asc := cast([^]u8)ap.extradata
 		if _, valid := aac_config({asc[0], asc[1]}); !valid {return UNSUPPORTED_AUDIO}
 		r.info.audio_codec = 1
-		r.mux[1] = framing_muxer(ap, "adts")
-		if r.mux[1] == nil {return ERROR_INVALID_DATA}
 	case "ac3":
 		r.info.audio_codec = 2
 	case "eac3":
@@ -137,10 +134,7 @@ reader_open :: proc(r: ^Reader, audio_stream: i32, position: f64) -> i32 {
 	case:
 		return UNSUPPORTED_AUDIO
 	}
-	if video_frame != nil {
-		r.mux[0] = framing_muxer(vp, video_frame)
-		if r.mux[0] == nil {return ERROR_INVALID_DATA}
-	}
+	if !reset_framing(r) {return ERROR_INVALID_DATA}
 	rate := av_guess_frame_rate(r.format, video, nil)
 	r.info.width, r.info.height = vp.width, vp.height
 	r.info.fps_num, r.info.fps_den = rate.num, rate.den
@@ -151,6 +145,13 @@ reader_open :: proc(r: ^Reader, audio_stream: i32, position: f64) -> i32 {
 	r.origin = r.format.start_time == NO_PTS ? 0 : f64(r.format.start_time) / 1e6
 	if position > 0 {return av_seek_frame(r.format, -1, i64((position + r.origin) * 1e6), 1)}
 	return 0
+}
+
+reader_seek :: proc(r: ^Reader, position: f64) -> i32 {
+	if position < 0 || math.is_nan(position) || math.is_inf(position) {return ERROR_ARGUMENT}
+	result := av_seek_frame(r.format, -1, i64((position + r.origin) * 1e6), 1)
+	if result < 0 {return result}
+	return reset_framing(r) ? 0 : ERROR_INVALID_DATA
 }
 
 reader_info :: proc(r: ^Reader, info: ^Info) {info^ = r.info}
