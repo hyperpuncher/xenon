@@ -164,6 +164,7 @@ run :: proc() -> bool {
 		if ui_initialized {ui.close()}
 		if library_mode {close_library()}
 		if renderer != nil {sdl.DestroyRenderer(renderer)}
+		close_tv_cursor()
 		close_window()
 		close_bus()
 		if window != nil {sdl.DestroyWindow(window)}
@@ -186,6 +187,7 @@ run :: proc() -> bool {
 	if !sdl.Init({.VIDEO}) {fmt.eprintln(sdl.GetError()); return false}
 	window = create_window()
 	if window == nil {fmt.eprintln(sdl.GetError()); return false}
+	if !open_tv_cursor() {fmt.eprintln("system cursor:", sdl.GetError())}
 	properties := sdl.GetWindowProperties(window)
 	if !attach_window(
 		APP_ID,
