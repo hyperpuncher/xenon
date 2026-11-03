@@ -140,8 +140,9 @@ decode_image :: proc(data: []u8, request: Image_Request) -> ^sdl.Surface {
 	} else {
 		io := sdl.IOFromConstMem(raw_data(data), uint(len(data)))
 		if io == nil {return nil}
-		surface =
-			strings.has_suffix(request.path, ".png") ? sdl.LoadPNG_IO(io, true) : img.Load_IO(io, true)
+		if strings.has_prefix(string(data), "\x89PNG\r\n\x1a\n") {
+			surface = sdl.LoadPNG_IO(io, true)
+		} else {surface = img.Load_IO(io, true)}
 	}
 	return prepare_image(surface, request)
 }

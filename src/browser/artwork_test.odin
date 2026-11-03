@@ -7,6 +7,45 @@ import "core:testing"
 import sdl "vendor:sdl3"
 
 @(test)
+png_artwork_uses_its_content_not_its_filename :: proc(t: ^testing.T) {
+	source := sdl.CreateSurface(32, 48, .RGBA32)
+	assert(source != nil)
+	defer sdl.DestroySurface(source)
+	assert(sdl.ClearSurface(source, 1, 0, 0, 0.5))
+	expected: [4]u8
+	assert(
+		sdl.ReadSurfacePixel(source, 0, 0, &expected[0], &expected[1], &expected[2], &expected[3]),
+	)
+	stream := sdl.IOFromDynamicMem()
+	assert(stream != nil)
+	defer sdl.CloseIO(stream)
+	assert(sdl.SavePNG_IO(source, stream, false))
+	size := sdl.GetIOSize(stream)
+	assert(size > 8)
+	data := sdl.GetPointerProperty(
+		sdl.GetIOProperties(stream),
+		sdl.PROP_IOSTREAM_DYNAMIC_MEMORY_POINTER,
+		nil,
+	)
+	assert(data != nil)
+	bytes := (cast([^]u8)data)[:int(size)]
+	for filename in ([]string{"/poster.jpg", "/fanart.jpg", "/poster.png", "/poster.webp", "/poster"}) {
+		surface := decode_image(bytes, {path = filename, width = 16, height = 24})
+		if !testing.expect(t, surface != nil, filename) {continue}
+		defer sdl.DestroySurface(surface)
+		testing.expect_value(t, surface.w, 16)
+		testing.expect_value(t, surface.h, 24)
+		actual: [4]u8
+		assert(sdl.ReadSurfacePixel(surface, 0, 0, &actual[0], &actual[1], &actual[2], &actual[3]))
+		testing.expect_value(t, actual, expected)
+	}
+	testing.expect(
+		t,
+		decode_image(bytes[:8], {path = "/poster.jpg", width = 16, height = 24}) == nil,
+	)
+}
+
+@(test)
 transparent_logo_padding_is_removed :: proc(t: ^testing.T) {
 	surface := sdl.CreateSurface(100, 60, .RGBA32)
 	if !testing.expect(t, surface != nil) {return}
