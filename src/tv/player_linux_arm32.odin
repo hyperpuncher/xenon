@@ -24,16 +24,15 @@ foreign starfish {
 	notifyForeground :: proc(_: ^Starfish) -> bool ---
 	play :: proc(_: ^Starfish) -> bool ---
 	pause :: proc(_: ^Starfish) -> bool ---
-	flush :: proc(_: ^Starfish) -> bool ---
-	setTimeToDecode :: proc(_: ^Starfish, _: cstring) -> bool ---
-	sendSegment :: proc(_: ^Starfish) -> bool ---
+	@(link_name = "StarfishMediaAPIs_seek")
+	native_seek :: proc(_: ^Starfish, _: cstring) -> bool ---
 	pushEOS :: proc(_: ^Starfish) -> bool ---
 	videoLimits :: proc(_: cstring, _: ^c.int, _: ^c.int, _: ^c.int) -> bool ---
 	unload :: proc(_: ^Starfish) -> bool ---
 }
 Decoder_Status :: struct {
-	loaded, unloaded, error, playing, ended: i32,
-	updates, dropped, frame_ns:              i64,
+	loaded, unloaded, error, playing, ended, resetting: i32,
+	updates, dropped, frame_ns:                         i64,
 }
 status: Decoder_Status
 session: ^p.Session
@@ -48,6 +47,8 @@ play_error: string
 
 native_event :: proc "c" (kind: c.int, value: i64, _: cstring, _: rawptr) {
 	context = runtime.default_context()
+	// Seek can emit callbacks for the segment being discarded.
+	if (kind == 0 || kind == 0x1c) && sync.atomic_load(&status.resetting) != 0 {return}
 	switch kind {
 	case 0:
 		sync.atomic_store(&status.frame_ns, value); sync.atomic_add(&status.updates, 1)
@@ -279,17 +280,21 @@ poll_player :: proc() {
 				session.info,
 			) {if play_error == "" {play_error = "decoder load failed"}; running = false; return}
 		} else {
-			// Flush only when the new packets are ready. Keep the display bound
-			// and the last frame visible while the reader seeks in the background.
-			body := fmt.caprintf(`{{"position":%d}}`, i64(requested_start * 1e9))
-			ok := flush(api) && setTimeToDecode(api, body) && sendSegment(api)
+			// Native Seek uses milliseconds and retains the last picture itself.
+			sync.atomic_store(&status.resetting, 1)
+			body := fmt.caprintf(
+				`{{"position":%d,"retainLastRenderedFrame":true}}`,
+				i64(requested_start * 1000),
+			)
+			ok := native_seek(api, body)
 			delete(body)
-			if !ok {play_error = "native seek failed"; running = false; return}
-		}
-		if seek_pending {
 			sync.atomic_store(&status.frame_ns, -1)
 			sync.atomic_store(&status.playing, 0)
 			sync.atomic_store(&status.ended, 0)
+			sync.atomic_store(&status.resetting, 0)
+			if !ok {play_error = "native seek failed"; running = false; return}
+		}
+		if seek_pending {
 			last_play = 0
 			seek_pending = false
 			fmt.printf(

@@ -1,8 +1,6 @@
 #include "StarfishMediaAPIs_C.h"
 
 #include <StarfishMediaAPIs.h>
-#include <player-factory/custompipeline.hpp>
-#include <player-factory/customplayer.hpp>
 
 // Added for LeanTube: query the installed capabilities without exporting C++ types.
 namespace smp { namespace util {
@@ -73,21 +71,8 @@ bool StarfishMediaAPIs_videoLimits(const char *codec, int32_t *width, int32_t *h
     return query != nullptr && query(codec, width, height, fps);
 }
 
-bool StarfishMediaAPIs_flush(StarfishMediaAPIs_C *api) {
-    return api->inner.flush();
-}
-
-bool StarfishMediaAPIs_setTimeToDecode(StarfishMediaAPIs_C *api, const char *message) {
-    return api->inner.setTimeToDecode(message);
-}
-
-bool StarfishMediaAPIs_sendSegment(StarfishMediaAPIs_C *api) {
-    if (!api->inner.player) return false;
-    auto player = static_cast<mediapipeline::CustomPlayer *>(api->inner.player.get());
-    auto pipeline = player->getPipeline();
-    if (!pipeline) return false;
-    static_cast<mediapipeline::CustomPipeline *>(pipeline.get())->sendSegmentEvent();
-    return true;
+bool StarfishMediaAPIs_seek(StarfishMediaAPIs_C *api, const char *message) {
+    return api->inner.Seek(message);
 }
 
 bool StarfishMediaAPIs_pushEOS(StarfishMediaAPIs_C *api) {
