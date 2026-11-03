@@ -1,0 +1,102 @@
+#+test
+package progress
+
+import "core:fmt"
+import "core:math"
+import "core:os"
+import "core:strings"
+import "core:testing"
+
+@(test)
+positions_round_trip_and_finished_items_are_removed :: proc(t: ^testing.T) {
+	root, err := os.make_directory_temp("/tmp", "xenon-progress-*", context.allocator)
+	assert(err == nil)
+	defer delete(root)
+	defer os.remove_all(root)
+	path := fmt.aprintf("%s/resume.json", root)
+	defer delete(path)
+	store, ok := load(path)
+	defer destroy(&store)
+	testing.expect(t, ok && len(store.entries) == 0)
+	source := strings.clone("nfs://server/media/café.mkv")
+	record(&store, source, 123.5)
+	delete(source)
+	record(&store, "nfs://server/media/episode.mkv", 42)
+	assert(save(&store, path))
+	testing.expect(t, !store.dirty)
+	record(&store, "nfs://server/media/café.mkv", 123.5)
+	testing.expect(t, !store.dirty, "an unchanged position must not cause another write")
+	loaded, loaded_ok := load(path)
+	defer destroy(&loaded)
+	testing.expect(t, loaded_ok)
+	testing.expect_value(t, get(&loaded, "nfs://server/media/café.mkv"), 123.5)
+	testing.expect_value(t, get(&loaded, "nfs://server/media/episode.mkv"), 42)
+	testing.expect_value(t, get(&loaded, "nfs://other/media/café.mkv"), 0)
+	record(&loaded, "nfs://server/media/café.mkv", -1, true)
+	record(&loaded, "nfs://server/media/episode.mkv", 0)
+	assert(save(&loaded, path))
+	cleared, cleared_ok := load(path)
+	defer destroy(&cleared)
+	testing.expect(t, cleared_ok && len(cleared.entries) == 0)
+}
+
+@(test)
+invalid_positions_do_not_replace_saved_progress :: proc(t: ^testing.T) {
+	store: Store
+	defer destroy(&store)
+	record(&store, "movie", 90)
+	store.dirty = false
+	for position in ([]f64{-1, math.nan_f64(), math.inf_f64(1)}) {record(&store, "movie", position)}
+	record(&store, "", 50)
+	testing.expect_value(t, get(&store, "movie"), 90)
+	testing.expect(t, !store.dirty && len(store.entries) == 1)
+	record(&store, "movie", 25)
+	testing.expect_value(t, get(&store, "movie"), 25)
+	testing.expect_value(t, len(store.entries), 1)
+}
+
+@(test)
+failed_saves_preserve_the_previous_file_and_can_be_retried :: proc(t: ^testing.T) {
+	root, err := os.make_directory_temp("/tmp", "xenon-progress-failure-*", context.allocator)
+	assert(err == nil)
+	defer delete(root)
+	defer os.remove_all(root)
+	path := fmt.aprintf("%s/resume.json", root)
+	defer delete(path)
+	store: Store
+	defer destroy(&store)
+	record(&store, "movie", 40)
+	assert(save(&store, path))
+	record(&store, "movie", 80)
+	staging := fmt.aprintf("%s.new", path)
+	defer delete(staging)
+	assert(os.make_directory(staging) == nil)
+	assert(os.write_entire_file(fmt.tprintf("%s/block", staging), "occupied") == nil)
+	testing.expect(t, !save(&store, path) && store.dirty)
+	previous, ok := load(path)
+	defer destroy(&previous)
+	testing.expect(t, ok)
+	testing.expect_value(t, get(&previous, "movie"), 40)
+	assert(os.remove_all(staging) == nil)
+	assert(save(&store, path))
+	updated, updated_ok := load(path)
+	defer destroy(&updated)
+	testing.expect(t, updated_ok)
+	testing.expect_value(t, get(&updated, "movie"), 80)
+
+	// A type error after a valid row must not leave partial state or leaked strings.
+	assert(
+		os.write_entire_file(
+			path,
+			`[{"source":"movie","position":40},{"source":"episode","position":false}]`,
+		) ==
+		nil,
+	)
+	invalid, invalid_ok := load(path)
+	defer destroy(&invalid)
+	testing.expect(t, !invalid_ok && len(invalid.entries) == 0)
+	assert(os.write_entire_file(path, `[{"source":`) == nil)
+	broken, broken_ok := load(path)
+	defer destroy(&broken)
+	testing.expect(t, !broken_ok && len(broken.entries) == 0)
+}

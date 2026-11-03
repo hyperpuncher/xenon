@@ -46,10 +46,11 @@ activate :: proc() {
 		selected = 0
 		if request_episodes != nil {loading = !request_episodes(catalog.items[index].directory)}
 		refresh_items()
-	} else if play_enabled {notice = ""; play_request = catalog.items[index].media_path} else {detail = true}
+	} else if play_enabled {request_play()} else {detail = true}
 }
 
 back :: proc() {
+	if resume.path != "" {cancel_resume(); return}
 	if detail {detail = false; return}
 	if series_index >= 0 {
 		loading = false
@@ -62,7 +63,13 @@ back :: proc() {
 	running = false
 }
 
-handle_key :: proc(key: sdl.Keycode) {
+handle_key :: proc(key: sdl.Keycode, repeated: bool = false) {
+	if repeated &&
+	   (key == sdl.K_ESCAPE ||
+			   key == sdl.K_AC_BACK ||
+			   key == sdl.K_RETURN ||
+			   key == sdl.K_KP_ENTER) {return}
+	if resume.path != "" {resume_key(key); return}
 	switch key {
 	case sdl.K_ESCAPE, sdl.K_AC_BACK:
 		back()
@@ -72,7 +79,7 @@ handle_key :: proc(key: sdl.Keycode) {
 		selected = 0
 		refresh_items()
 	case sdl.K_RETURN, sdl.K_KP_ENTER:
-		if season_focused {season_focused = false} else if tabs_focused {tabs_focused = false} else if !detail {activate()} else if play_enabled && len(visible) > 0 {notice = ""; play_request = catalog.items[visible[selected]].media_path}
+		if season_focused {season_focused = false} else if tabs_focused {tabs_focused = false} else if !detail {activate()} else if play_enabled && len(visible) > 0 {request_play()}
 	case sdl.K_LEFT, sdl.K_RIGHT:
 		if detail {return}
 		if season_focused && len(seasons) > 0 {
@@ -143,9 +150,7 @@ desktop :: proc(root: string, output: string = "") -> bool {
 			case .KEY_DOWN:
 				_ = set_pointer(renderer, -1, -1, false)
 				key := input_key(event.key.raw, event.key.key)
-				if !event.key.repeat || (key != sdl.K_ESCAPE && key != sdl.K_AC_BACK) {
-					handle_key(key)
-				}
+				handle_key(key, event.key.repeat)
 			case .MOUSE_WHEEL:
 				library_wheel(event.wheel)
 			case .MOUSE_MOTION:

@@ -384,6 +384,7 @@ draw :: proc(renderer: ^sdl.Renderer) -> bool {
 	   !render_hero(renderer) {return false}
 	clay.BeginLayout()
 	layout(renderer)
+	resume_dialog()
 	return render_commands(renderer, clay.EndLayout(0))
 }
 

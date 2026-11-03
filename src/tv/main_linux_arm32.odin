@@ -160,6 +160,7 @@ run :: proc() -> bool {
 	ui_initialized: bool
 	defer {
 		_ = stop_player()
+		close_progress()
 		write_state(true)
 		if ui_initialized {ui.close()}
 		if library_mode {close_library()}
@@ -219,11 +220,12 @@ run :: proc() -> bool {
 	   !sdl.RenderPresent(renderer) {return false}
 	ui_initialized = true
 	if !ui.init(renderer) {fmt.eprintln(sdl.GetError()); return false}
+	start_progress()
 	if library_mode {
 		start_library()
 		library_dirty = true
 	}
-	last_state, last_animation_frame, last_controls_frame: u64
+	last_state, last_animation_frame, last_controls_frame, last_progress_save: u64
 	begun := sdl.GetTicks()
 	for running && !window_closing && window_visible && sync.atomic_load(&interrupted) == 0 {
 		poll_services()
@@ -288,7 +290,7 @@ run :: proc() -> bool {
 			play_error = ""
 			paused = false
 			audio_stream = -1
-			start_player(0)
+			start_player(ui.play_start)
 			clear_video_surface(renderer)
 		}
 		if session != nil && running {
@@ -327,6 +329,10 @@ run :: proc() -> bool {
 			submit_artwork()
 			last_animation_frame = sdl.GetTicks()
 			library_dirty = false
+		}
+		if session != nil && sdl.GetTicks() - last_progress_save >= 15000 {
+			save_playback_progress()
+			last_progress_save = sdl.GetTicks()
 		}
 		if sdl.GetTicks() - last_state >= 250 {write_state(); last_state = sdl.GetTicks()}
 		if test_seconds > 0 && f64(sdl.GetTicks() - begun) / 1000 >= test_seconds {running = false}

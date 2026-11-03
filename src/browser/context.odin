@@ -29,6 +29,9 @@ init :: proc(renderer: ^sdl.Renderer) -> bool {
 }
 
 close :: proc() {
+	cancel_resume()
+	resume_lookup = nil
+	play_start = 0
 	clear_images()
 	if text_engine != nil {ttf.DestroyRendererTextEngine(text_engine); text_engine = nil}
 	for &font in fonts {if font != nil {ttf.CloseFont(font); font = nil}}

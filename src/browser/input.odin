@@ -24,11 +24,15 @@ set_pointer :: proc(renderer: ^sdl.Renderer, x, y: f32, down: bool) -> bool {
 	return true
 }
 
-library_wheel :: proc(event: sdl.MouseWheelEvent) {
-	if detail || len(visible) == 0 {return}
+wheel_steps :: proc(event: sdl.MouseWheelEvent) -> int {
 	steps := int(event.integer_x)
 	if steps == 0 {steps = -int(event.integer_y)}
-	if event.direction == .FLIPPED {steps = -steps}
+	return event.direction == .FLIPPED ? -steps : steps
+}
+
+library_wheel :: proc(event: sdl.MouseWheelEvent) {
+	if resume.path != "" || detail || len(visible) == 0 {return}
+	steps := wheel_steps(event)
 	if steps == 0 {return}
 	selected = clamp(selected + steps, 0, len(visible) - 1)
 	tabs_focused, season_focused = false, false
@@ -36,7 +40,16 @@ library_wheel :: proc(event: sdl.MouseWheelEvent) {
 }
 
 library_pointer :: proc(renderer: ^sdl.Renderer, x, y: f32, down, click: bool) {
-	if !set_pointer(renderer, x, y, down) || !click || detail {return}
+	if !set_pointer(renderer, x, y, down) || !click {return}
+	if resume.path != "" {
+		for start_over, i in ([]bool{false, true}) {
+			if clay.PointerOver(
+				clay.ID("resume-choice", u32(i)),
+			) {choose_resume(start_over); return}
+		}
+		return
+	}
+	if detail {return}
 	for kind in ([]library.Kind{.Movie, .Series}) {
 		if !clay.PointerOver(clay.ID("tab", u32(kind))) {continue}
 		if series_index >= 0 {back()}

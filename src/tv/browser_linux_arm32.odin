@@ -8,7 +8,7 @@ handle_remote :: proc(key: sdl.Keycode, repeated: bool) {
 	back := key == sdl.K_ESCAPE || key == sdl.K_AC_BACK || key == sdl.K_MEDIA_STOP
 	if repeated && back && session == nil {return}
 	if library_mode && session == nil {
-		ui.handle_key(key)
+		ui.handle_key(key, repeated)
 		library_dirty = true
 		if !ui.running {running = false}
 		return

@@ -86,6 +86,8 @@ close_decoder :: proc() -> bool {
 }
 
 stop_player :: proc() -> bool {
+	save_playback_progress()
+	delete(watch_source); watch_source = ""; watch_position = -1
 	if session != nil {p.reader_cancel(session.reader)}
 	ok := close_decoder()
 	p.close(session); session = nil
@@ -102,6 +104,7 @@ show_controls :: proc() {
 }
 
 start_player :: proc(start: f64) {
+	ui.cancel_resume()
 	if !stop_player() {return}
 	show_controls()
 	play_error = ""
@@ -114,6 +117,7 @@ start_player :: proc(start: f64) {
 	last_play = 0
 	progress_at = sdl.GetTicks()
 	session = p.open(source, start, audio_stream)
+	if session != nil {watch_source = strings.clone(source)}
 	if session == nil {
 		play_error = "reader could not start"
 		if library_mode {ui.notice = play_error; library_dirty = true} else {running = false}
@@ -323,7 +327,8 @@ poll_player :: proc() {
 			)
 			seek_started_at = 0
 		}
-		next := max(position, f64(frame) / 1e9)
+		watch_position = f64(frame) / 1e9
+		next := max(position, watch_position)
 		if next > position {progress_at = sdl.GetTicks()}
 		position = next
 		session.position = position
@@ -352,4 +357,5 @@ set_paused :: proc(value: bool) {
 	show_controls()
 	if api != nil && value {_ = pause(api)}
 	paused = value
+	if value {save_playback_progress()}
 }
