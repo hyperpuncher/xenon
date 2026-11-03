@@ -10,7 +10,7 @@ Image_Request :: struct {
 	path:          string,
 	width, height: i32,
 }
-MAX_IMAGE_REQUESTS :: 16
+MAX_IMAGE_REQUESTS :: 24
 TEXTURE_BUDGET :: 128 * 1024 * 1024
 Cached_Image :: struct {
 	path:          string,

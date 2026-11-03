@@ -1,6 +1,7 @@
 #+test
 package browser
 
+import "../library"
 import "core:fmt"
 import "core:testing"
 import sdl "vendor:sdl3"
@@ -90,4 +91,44 @@ returning_to_posters_does_not_reload_them_after_backdrop_changes :: proc(t: ^tes
 	async_images = true
 	testing.expect(t, texture_for(renderer, "/poster-179.jpg", 450, 675) != nil)
 	testing.expect(t, texture_for(renderer, "/poster-0.jpg", 450, 675) == nil)
+}
+
+@(test)
+visible_posters_are_requested_before_six_offscreen_neighbors :: proc(t: ^testing.T) {
+	async_images = true
+	defer {
+		clear_images()
+		for item in catalog.items {delete(item.poster_path)}
+		delete(catalog.items); catalog = {}
+		delete(visible); visible = nil
+		selected = 0; series_index = -1; async_images = false
+	}
+	for i in 0 ..< 30 {
+		append(&catalog.items, library.Item{poster_path = fmt.aprintf("/poster-%d.jpg", i)})
+		append(&visible, i)
+	}
+	for episodes in ([]bool{false, true}) {
+		series_index = episodes ? 0 : -1
+		width: i32 = episodes ? 672 : 450
+		height: i32 = episodes ? 378 : 675
+		for selection in ([]int{0, 12, 29}) {
+			selected = selection
+			image_request_count = 0
+			_ = texture_for(nil, "/fanart.jpg", 1920, 1080)
+			_ = texture_for(nil, "/clearlogo.png", 680, 116)
+			start, end := rail_start(), rail_end()
+			for i in start ..< end {_ = rail_poster(nil, i)}
+			demand_count, demand := image_request_count, image_requests
+			prefetch_posters(nil)
+			for i in 0 ..< demand_count {testing.expect_value(t, image_requests[i], demand[i])}
+			for i in 0 ..< len(visible) {
+				expected := i >= max(0, start - 6) && i < min(len(visible), end + 6)
+				request := Image_Request{item_poster(visible[i]), width, height}
+				testing.expect_value(t, image_wanted(request), expected)
+			}
+			count := image_request_count
+			prefetch_posters(nil)
+			testing.expect_value(t, image_request_count, count)
+		}
+	}
 }

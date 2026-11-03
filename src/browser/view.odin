@@ -125,6 +125,25 @@ quality_badge :: proc(value: string) {
 
 rail_start :: proc() -> int {return max(0, selected - 1)}
 
+rail_poster :: proc(renderer: ^sdl.Renderer, index: int) -> ^sdl.Texture {
+	return texture_for(
+		renderer,
+		item_poster(visible[index]),
+		series_index >= 0 ? 672 : 450,
+		series_index >= 0 ? 378 : 675,
+	)
+}
+
+prefetch_posters :: proc(renderer: ^sdl.Renderer) {
+	if !async_images || detail || len(visible) == 0 {return}
+	start, end := rail_start(), rail_end()
+	// Visible requests are already queued. Add the nearest offscreen posters last.
+	for offset in 0 ..< 6 {
+		if end + offset < len(visible) {_ = rail_poster(renderer, end + offset)}
+		if start - offset > 0 {_ = rail_poster(renderer, start - offset - 1)}
+	}
+}
+
 layout :: proc(renderer: ^sdl.Renderer) {
 	if clay.UI(clay.ID("root"))(
 	{
@@ -288,12 +307,7 @@ layout :: proc(renderer: ^sdl.Renderer) {
 						cornerRadius = clay.CornerRadiusAll(22),
 					},
 					) {
-						texture := texture_for(
-							renderer,
-							item_poster(visible[i]),
-							series_index >= 0 ? 672 : 450,
-							series_index >= 0 ? 378 : 675,
-						)
+						texture := rail_poster(renderer, i)
 						art(texture, card_w - 12, card_h - 12, 16)
 						if texture == nil {
 							if clay.UI()(
@@ -386,6 +400,7 @@ draw :: proc(renderer: ^sdl.Renderer) -> bool {
 	clay.BeginLayout()
 	layout(renderer)
 	resume_dialog()
+	prefetch_posters(renderer)
 	return render_commands(renderer, clay.EndLayout(0))
 }
 
