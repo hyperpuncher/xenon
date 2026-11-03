@@ -5,6 +5,7 @@ import "../library"
 import "base:runtime"
 import "core:c"
 import "core:fmt"
+import "core:math"
 import "core:strconv"
 import "core:strings"
 import sdl "vendor:sdl3"
@@ -462,9 +463,10 @@ render_commands :: proc(
 			text := ttf.CreateText(text_engine, font, raw_data(display), c.size_t(len(display)))
 			if text == nil {return false}
 			color := data.textColor
+			// Keep bitmap glyph edges off half-pixel boundaries.
 			ok :=
 				ttf.SetTextColor(text, u8(color[0]), u8(color[1]), u8(color[2]), u8(color[3])) &&
-				ttf.DrawRendererText(text, rect.x, rect.y)
+				ttf.DrawRendererText(text, math.round(rect.x), math.round(rect.y))
 			ttf.DestroyText(text)
 			if !ok {return false}
 		case .ScissorStart:

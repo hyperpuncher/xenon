@@ -22,6 +22,70 @@ runtime_uses_hours_and_minutes :: proc(t: ^testing.T) {
 }
 
 @(test)
+fractional_layout_text_matches_the_pixel_aligned_font_bitmap :: proc(t: ^testing.T) {
+	surface := sdl.CreateSurface(1920, 1080, .RGBA32)
+	assert(surface != nil)
+	defer sdl.DestroySurface(surface)
+	renderer := sdl.CreateSoftwareRenderer(surface)
+	assert(renderer != nil)
+	defer sdl.DestroyRenderer(renderer)
+	assert(init(renderer))
+	defer close()
+	assert(sdl.SetRenderDrawColor(renderer, 0, 0, 0, 255))
+	assert(sdl.RenderClear(renderer))
+	value: string = "Anchorman"
+	commands := [1]clay.RenderCommand {
+		{
+			commandType = .Text,
+			boundingBox = {72.5, 148.5, 860, 99},
+			renderData = {
+				text = {
+					stringContents = {length = i32(len(value)), chars = raw_data(value)},
+					fontId = 2,
+					fontSize = FONT_SIZES[2],
+					textColor = TEXT,
+				},
+			},
+		},
+	}
+	assert(
+		render_commands(
+			renderer,
+			{capacity = 1, length = 1, internalArray = raw_data(commands[:])},
+		),
+	)
+	actual := make([]u8, int(surface.pitch * surface.h))
+	copy(actual, (cast([^]u8)surface.pixels)[:len(actual)])
+	defer delete(actual)
+
+	// Render the bitmap independently of the glyph atlas at the nearest pixel.
+	reference := ttf.RenderText_Blended(
+		fonts[2],
+		raw_data(value),
+		c.size_t(len(value)),
+		{236, 236, 236, 255},
+	)
+	assert(reference != nil)
+	defer sdl.DestroySurface(reference)
+	texture := sdl.CreateTextureFromSurface(renderer, reference)
+	assert(texture != nil)
+	defer sdl.DestroyTexture(texture)
+	assert(sdl.RenderClear(renderer))
+	dest := sdl.FRect{73, 149, f32(reference.w), f32(reference.h)}
+	assert(sdl.RenderTexture(renderer, texture, nil, &dest))
+	assert(sdl.RenderPresent(renderer))
+	expected := (cast([^]u8)surface.pixels)[:int(surface.pitch * surface.h)]
+	matches := true
+	// The software geometry and blit paths can round a color by one level.
+	for value, i in actual {if abs(int(value) - int(expected[i])) > 1 {matches = false; break}}
+	testing.expect(
+		t,
+		matches,
+		"text at fractional layout positions must match the pixel-aligned font bitmap",
+	)
+}
+
+@(test)
 browser_navigation_and_artwork_render_without_a_tv :: proc(t: ^testing.T) {
 	defer {
 		delete(catalog.items); catalog = {}
