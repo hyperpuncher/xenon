@@ -1,5 +1,6 @@
 package progress
 
+import "../storage"
 import "core:encoding/json"
 import "core:math"
 import "core:os"
@@ -60,20 +61,7 @@ save :: proc(store: ^Store, path: string) -> bool {
 	data, err := json.marshal(store.entries[:])
 	if err != nil {return false}
 	defer delete(data)
-	temporary := strings.concatenate({path, ".new"})
-	defer delete(temporary)
-	_ = os.remove(temporary)
-	file, open_error := os.open(temporary, {.Create, .Write, .Excl}, {.Read_User, .Write_User})
-	if open_error != nil {return false}
-	defer os.remove(temporary)
-	written, write_error := os.write(file, data)
-	sync_error := os.sync(file)
-	close_error := os.close(file)
-	if write_error != nil ||
-	   written != len(data) ||
-	   sync_error != nil ||
-	   close_error != nil {return false}
-	if os.rename(temporary, path) != nil {return false}
+	if !storage.write_atomic(path, data) {return false}
 	store.dirty = false
 	return true
 }

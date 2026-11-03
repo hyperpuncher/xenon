@@ -1,0 +1,72 @@
+#+test
+package preferences
+
+import "core:fmt"
+import "core:os"
+import "core:strings"
+import "core:testing"
+
+@(test)
+priorities_normalize_tags_and_swap_without_duplicates :: proc(t: ^testing.T) {
+	order := DEFAULT.audio
+	testing.expect(t, rank(order, "en-US") > rank(order, "jpn"))
+	testing.expect_value(t, language("ja"), Language.jpn)
+	testing.expect_value(t, language("GER"), Language.deu)
+	testing.expect_value(t, language("fre"), Language.fra)
+	testing.expect_value(t, rank(order, "und"), 0)
+	set_language(&order, 0, .jpn)
+	testing.expect_value(t, order[0], Language.jpn)
+	testing.expect_value(t, order[1], Language.eng)
+	set_language(&order, 0, .None)
+	testing.expect_value(t, rank(order, "jpn"), 0)
+	testing.expect(t, valid({audio = order, subtitles = DEFAULT.subtitles}))
+}
+
+@(test)
+settings_round_trip_and_failed_replacement_preserve_the_previous_file :: proc(t: ^testing.T) {
+	root, err := os.make_directory_temp("/tmp", "xenon-settings-*", context.allocator)
+	assert(err == nil)
+	defer delete(root)
+	defer os.remove_all(root)
+	path := fmt.aprintf("%s/settings.json", root)
+	defer delete(path)
+	config, ok := load(path)
+	testing.expect(t, ok && config == DEFAULT)
+	set_language(&config.audio, 0, .kor)
+	set_language(&config.subtitles, 0, .rus)
+	assert(save(path, config))
+	loaded, loaded_ok := load(path)
+	testing.expect(t, loaded_ok && loaded == config)
+	bytes, read_error := os.read_entire_file(path, context.allocator)
+	assert(read_error == nil)
+	defer delete(bytes)
+	testing.expect(
+		t,
+		strings.contains(string(bytes), "\"kor\""),
+		"settings must store stable language codes",
+	)
+	staging := fmt.aprintf("%s.new", path)
+	defer delete(staging)
+	assert(os.make_directory(staging) == nil)
+	blocker := fmt.aprintf("%s/blocker", staging)
+	defer delete(blocker)
+	assert(os.write_entire_file(blocker, "keep") == nil)
+	testing.expect(t, !save(path, DEFAULT))
+	preserved, preserved_ok := load(path)
+	testing.expect(t, preserved_ok && preserved == config)
+}
+
+@(test)
+invalid_settings_do_not_create_invalid_language_indices :: proc(t: ^testing.T) {
+	root, err := os.make_directory_temp("/tmp", "xenon-settings-bad-*", context.allocator)
+	assert(err == nil)
+	defer delete(root)
+	defer os.remove_all(root)
+	path := fmt.aprintf("%s/settings.json", root)
+	defer delete(path)
+	for data in ([]string{"{", `{"audio":[999,0,0,0,0,0]}`, `{"audio":["eng","eng","None","None","None","None"]}`}) {
+		assert(os.write_entire_file(path, data) == nil)
+		config, ok := load(path)
+		testing.expect(t, !ok && config == DEFAULT)
+	}
+}
