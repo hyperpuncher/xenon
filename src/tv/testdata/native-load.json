@@ -1,0 +1,240 @@
+{
+	"aac": {
+		"args": [
+			{
+				"mediaTransportType": "BUFFERSTREAM",
+				"option": {
+					"appId": "org.hyperpuncher.xenon",
+					"queryPosition": false,
+					"transmission": {
+						"trickType": "client-side"
+					},
+					"externalStreamingInfo": {
+						"contents": {
+							"format": "RAW",
+							"provider": "Chrome",
+							"codec": {
+								"video": "H265",
+								"audio": "AAC"
+							},
+							"esInfo": {
+								"pauseAtDecodeTime": false,
+								"seperatedPTS": true,
+								"ptsToDecode": 84384000000,
+								"videoWidth": 3840,
+								"videoHeight": 2160,
+								"videoFpsValue": 24000,
+								"videoFpsScale": 1001
+							},
+							"aacInfo": {
+								"channels": 2,
+								"format": "adts",
+								"frequency": 44.1,
+								"profile": 2
+							}
+						},
+						"restartStreaming": false,
+						"totalStreamSize": 256,
+						"bufferingCtrInfo": {
+							"preBufferByte": 0,
+							"bufferMinLevel": 0,
+							"bufferMaxLevel": 0,
+							"qBufferLevelAudio": 0,
+							"qBufferLevelVideo": 0,
+							"srcBufferLevelAudio": {
+								"minimum": 1024,
+								"maximum": 1048576
+							},
+							"srcBufferLevelVideo": {
+								"minimum": 1024,
+								"maximum": 8388608
+							}
+						}
+					},
+					"adaptiveStreaming": {
+						"audioOnly": false,
+						"maxWidth": 3840,
+						"maxHeight": 2160,
+						"maxFrameRate": 23.976024
+					}
+				}
+			}
+		]
+	},
+	"ac3": {
+		"args": [
+			{
+				"mediaTransportType": "BUFFERSTREAM",
+				"option": {
+					"appId": "org.hyperpuncher.xenon",
+					"queryPosition": false,
+					"transmission": {
+						"trickType": "client-side"
+					},
+					"externalStreamingInfo": {
+						"contents": {
+							"format": "RAW",
+							"provider": "Chrome",
+							"codec": {
+								"video": "H265",
+								"audio": "AC3"
+							},
+							"esInfo": {
+								"pauseAtDecodeTime": false,
+								"seperatedPTS": true,
+								"ptsToDecode": 84384000000,
+								"videoWidth": 3840,
+								"videoHeight": 2160,
+								"videoFpsValue": 24000,
+								"videoFpsScale": 1001
+							}
+						},
+						"restartStreaming": false,
+						"totalStreamSize": 256,
+						"bufferingCtrInfo": {
+							"preBufferByte": 0,
+							"bufferMinLevel": 0,
+							"bufferMaxLevel": 0,
+							"qBufferLevelAudio": 0,
+							"qBufferLevelVideo": 0,
+							"srcBufferLevelAudio": {
+								"minimum": 1024,
+								"maximum": 1048576
+							},
+							"srcBufferLevelVideo": {
+								"minimum": 1024,
+								"maximum": 8388608
+							}
+						}
+					},
+					"adaptiveStreaming": {
+						"audioOnly": false,
+						"maxWidth": 3840,
+						"maxHeight": 2160,
+						"maxFrameRate": 23.976024
+					}
+				}
+			}
+		]
+	},
+	"eac3": {
+		"args": [
+			{
+				"mediaTransportType": "BUFFERSTREAM",
+				"option": {
+					"appId": "org.hyperpuncher.xenon",
+					"queryPosition": false,
+					"transmission": {
+						"trickType": "client-side"
+					},
+					"externalStreamingInfo": {
+						"contents": {
+							"format": "RAW",
+							"provider": "Chrome",
+							"codec": {
+								"video": "H265",
+								"audio": "AC3 PLUS"
+							},
+							"esInfo": {
+								"pauseAtDecodeTime": false,
+								"seperatedPTS": true,
+								"ptsToDecode": 84384000000,
+								"videoWidth": 3840,
+								"videoHeight": 2160,
+								"videoFpsValue": 24000,
+								"videoFpsScale": 1001
+							},
+							"ac3PlusInfo": {
+								"channels": 8,
+								"frequency": 44.1
+							}
+						},
+						"restartStreaming": false,
+						"totalStreamSize": 256,
+						"bufferingCtrInfo": {
+							"preBufferByte": 0,
+							"bufferMinLevel": 0,
+							"bufferMaxLevel": 0,
+							"qBufferLevelAudio": 0,
+							"qBufferLevelVideo": 0,
+							"srcBufferLevelAudio": {
+								"minimum": 1024,
+								"maximum": 1048576
+							},
+							"srcBufferLevelVideo": {
+								"minimum": 1024,
+								"maximum": 8388608
+							}
+						}
+					},
+					"adaptiveStreaming": {
+						"audioOnly": false,
+						"maxWidth": 3840,
+						"maxHeight": 2160,
+						"maxFrameRate": 23.976024
+					}
+				}
+			}
+		]
+	},
+	"dts": {
+		"args": [
+			{
+				"mediaTransportType": "BUFFERSTREAM",
+				"option": {
+					"appId": "org.hyperpuncher.xenon",
+					"queryPosition": false,
+					"transmission": {
+						"trickType": "client-side"
+					},
+					"externalStreamingInfo": {
+						"contents": {
+							"format": "RAW",
+							"provider": "Chrome",
+							"codec": {
+								"video": "H265",
+								"audio": "DTS"
+							},
+							"esInfo": {
+								"pauseAtDecodeTime": false,
+								"seperatedPTS": true,
+								"ptsToDecode": 84384000000,
+								"videoWidth": 3840,
+								"videoHeight": 2160,
+								"videoFpsValue": 24000,
+								"videoFpsScale": 1001
+							},
+							"dtsInfo": {
+								"channels": 6,
+								"frequency": 44.1
+							}
+						},
+						"restartStreaming": false,
+						"totalStreamSize": 256,
+						"bufferingCtrInfo": {
+							"preBufferByte": 0,
+							"bufferMinLevel": 0,
+							"bufferMaxLevel": 0,
+							"qBufferLevelAudio": 0,
+							"qBufferLevelVideo": 0,
+							"srcBufferLevelAudio": {
+								"minimum": 1024,
+								"maximum": 1048576
+							},
+							"srcBufferLevelVideo": {
+								"minimum": 1024,
+								"maximum": 8388608
+							}
+						}
+					},
+					"adaptiveStreaming": {
+						"audioOnly": false,
+						"maxWidth": 3840,
+						"maxHeight": 2160,
+						"maxFrameRate": 23.976024
+					}
+				}
+			}
+		]
+	}
+}

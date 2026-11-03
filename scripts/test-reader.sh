@@ -11,6 +11,8 @@ ffmpeg -v error -f lavfi -i testsrc2=size=192x108:rate=24 -f lavfi -i sine=frequ
 	-t 1 -c:v libx264 -threads 1 -pix_fmt yuv420p10le -profile:v high10 -c:a aac "$fixtures/high10.mkv"
 ffmpeg -v error -f lavfi -i testsrc2=size=192x108:rate=24 -f lavfi -i sine=frequency=440:sample_rate=48000 \
 	-t 1 -c:v libx264 -threads 1 -c:a flac "$fixtures/flac.mkv"
+ffmpeg -v error -f lavfi -i testsrc2=size=192x108:rate=24:duration=3 -f lavfi -i sine=frequency=440:sample_rate=48000:duration=1 \
+	-c:v libx264 -threads 1 -preset ultrafast -g 24 -c:a aac "$fixtures/short-audio.mp4"
 ffmpeg -v error -stream_loop -1 -i "$fixtures/avc-aac.mp4" -t 30 -c copy "$fixtures/long.mp4"
 ffmpeg -v error -i "$fixtures/avc-aac.mp4" -map 0:v -map 0:a -map 0:a -c copy \
 	-metadata:s:a:0 language=rus -metadata:s:a:0 title=Dub -disposition:a:0 default \

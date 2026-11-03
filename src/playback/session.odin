@@ -22,6 +22,19 @@ Session :: struct {
 	position, start:                     f64,
 }
 
+// Call with the mutex held. EOF cannot refill a missing video or audio queue.
+prefill :: proc(s: ^Session, target: f64) -> (ready, exhausted: bool) {
+	ready = true
+	for &packets, track in s.packets[:2] {
+		if queue.len(packets) == 0 {return false, s.eof}
+		head, tail := queue.front(&packets).info, queue.back(&packets).info
+		// Audio before the target is discarded by the player, not fed as pre-roll.
+		if track == 1 && tail.pts + tail.duration <= target {return false, s.eof}
+		if !s.eof && tail.pts + tail.duration - max(target, head.pts) < 0.5 {ready = false}
+	}
+	return ready, false
+}
+
 // One worker owns the demuxer. Hold mutex when reading shared state or queues.
 open :: proc(source: string, position: f64 = 0, audio_stream: i32 = -1) -> ^Session {
 	s := new(Session)

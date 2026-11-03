@@ -37,6 +37,7 @@ test:
 	mkdir -p build
 	odin test src -all-packages -vet -out:build/xenon-test -define:ODIN_TEST_THREADS=1
 	odin test src/progress -vet -out:build/progress-test -define:ODIN_TEST_THREADS=1
+	odin test src/tv -vet -out:build/native-request-test -define:ODIN_TEST_THREADS=1
 	bash scripts/test-reader.sh
 
 # Read packets without a display or hardware decoder.

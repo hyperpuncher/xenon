@@ -155,6 +155,11 @@ open_decoder :: proc(info: p.Info) -> bool {
 	   f64(info.fps_num) / f64(info.fps_den) > f64(fps) + 0.1 {
 		play_error = "video exceeds the installed hardware decoder limits"; return false
 	}
+	data, ok := native_load_request(APP_ID, info, requested_start)
+	defer delete(data)
+	if !ok {return false}
+	body := strings.clone_to_cstring(string(data))
+	defer delete(body)
 	api = create(nil)
 	if api == nil {return false}
 	id := string(getMediaID(api))
@@ -172,44 +177,6 @@ open_decoder :: proc(info: p.Info) -> bool {
 	defer delete(metadata)
 	if !attach_display(APP_ID, id, metadata, 10, true) {return false}
 	notifyForeground(api)
-	audio: string
-	switch info.audio_codec {
-	case 1:
-		audio = fmt.aprintf(
-			`,"aacInfo":{{"channels":%d,"format":"adts","frequency":%.3f,"profile":2}}`,
-			info.channels,
-			f64(info.sample_rate) / 1000,
-		)
-	case 3:
-		audio = fmt.aprintf(
-			`,"ac3PlusInfo":{{"channels":%d,"frequency":%.3f}}`,
-			info.channels + (info.audio_profile == 30 ? 2 : 0),
-			f64(info.sample_rate) / 1000,
-		)
-	case 4:
-		audio = fmt.aprintf(
-			`,"dtsInfo":{{"channels":%d,"frequency":%.3f}}`,
-			info.channels,
-			f64(info.sample_rate) / 1000,
-		)
-	}
-	defer delete(audio)
-	body := fmt.caprintf(
-		`{{"args":[{{"mediaTransportType":"BUFFERSTREAM","option":{{"appId":"%s","queryPosition":false,"transmission":{{"trickType":"client-side"}},"externalStreamingInfo":{{"contents":{{"format":"RAW","provider":"Chrome","codec":{{"video":"%s","audio":"%s"}},"esInfo":{{"pauseAtDecodeTime":false,"seperatedPTS":true,"ptsToDecode":%d,"videoWidth":%d,"videoHeight":%d,"videoFpsValue":%d,"videoFpsScale":%d}}%s}},"restartStreaming":false,"totalStreamSize":256,"bufferingCtrInfo":{{"preBufferByte":0,"bufferMinLevel":0,"bufferMaxLevel":0,"qBufferLevelAudio":0,"qBufferLevelVideo":0,"srcBufferLevelAudio":{{"minimum":1024,"maximum":1048576}},"srcBufferLevelVideo":{{"minimum":1024,"maximum":8388608}}}}}},"adaptiveStreaming":{{"audioOnly":false,"maxWidth":%d,"maxHeight":%d,"maxFrameRate":%.6f}}}}}}]}}`,
-		APP_ID,
-		p.video_name(info.video_codec),
-		p.audio_name(info.audio_codec),
-		i64(requested_start * 1e9),
-		info.width,
-		info.height,
-		info.fps_num,
-		info.fps_den,
-		audio,
-		info.width,
-		info.height,
-		f64(info.fps_num) / f64(info.fps_den),
-	)
-	defer delete(body)
 	fmt.printf(
 		"decoder video=%s audio=%s size=%dx%d transfer=%d channels=%d audio_stream=%d language=%s\n",
 		p.video_name(info.video_codec),
@@ -272,15 +239,19 @@ poll_player :: proc() {
 	defer sync.mutex_unlock(&session.mutex)
 	if session.error !=
 	   0 {play_error = string(p.reader_error(session.error)); fmt.eprintln("reader error:", session.error, "stage:", session.reader.stage); if session.reader.nfs != nil {fmt.eprintln("NFS:", string(nfs.nfs_get_error(session.reader.nfs)))}; running = false; return}
+	now := sdl.GetTicks()
+	if paused && bound && !seek_pending {progress_at = now}
+	if now - progress_at > 45000 {play_error = "playback timed out"; running = false; return}
 	if !session.ready {return}
 	duration = session.info.duration
 	if api == nil || seek_pending {
-		ready := true
-		for &packets in session.packets[:2] {
-			if queue.len(packets) == 0 {ready = false; break}
-			head, tail := queue.front(&packets).info, queue.back(&packets).info
-			if !session.eof &&
-			   tail.pts + tail.duration - max(requested_start, head.pts) < 0.5 {ready = false}
+		ready, exhausted := p.prefill(session, requested_start)
+		if exhausted {
+			// An exhausted seek is not proof of completed playback. Keep saved progress.
+			if api == nil &&
+			   requested_start == 0 {play_error = "media ended before audio and video were ready"}
+			running = false
+			return
 		}
 		if !ready {return}
 		if api == nil {
@@ -354,8 +325,6 @@ poll_player :: proc() {
 		sent_eos = pushEOS(api)
 	}
 	if sent_eos && sync.atomic_load(&status.ended) != 0 {running = false}
-	if paused {progress_at = sdl.GetTicks()}
-	if sdl.GetTicks() - progress_at > 45000 {play_error = "playback timed out"; running = false}
 }
 
 set_paused :: proc(value: bool) {
