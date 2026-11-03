@@ -1,6 +1,7 @@
 #+test
 package playback
 
+import pref "../preferences"
 import queue "core:container/queue"
 import "core:strings"
 import "core:sync"
@@ -13,6 +14,31 @@ next_caption :: proc(r: ^Reader) -> ^Packet {
 		if packet == nil {return nil}
 		if packet.info.track == 2 {return packet}
 		packet_free(packet)
+	}
+}
+
+@(test)
+subtitle_priorities_and_explicit_off_survive_reader_reopen :: proc(t: ^testing.T) {
+	path := fixture("subtitles.mkv")
+	defer delete(path)
+	config := pref.DEFAULT
+	config.subtitles = {}
+	config.subtitles[0], config.subtitles[1] = .rus, .eng
+	r := reader_create(path)
+	defer reader_close(r)
+	if testing.expect_value(t, reader_open(r, -1, 1, config), 0) {
+		testing.expect_value(t, r.info.subtitle_stream, 4)
+	}
+	reopened := reader_create(path)
+	defer reader_close(reopened)
+	if testing.expect_value(t, reader_open(reopened, 1, 1, config, -1), 0) {
+		testing.expect_value(t, reopened.info.subtitle_stream, -1)
+	}
+	config.subtitles = {}
+	off := reader_create(path)
+	defer reader_close(off)
+	if testing.expect_value(t, reader_open(off, -1, 0, config), 0) {
+		testing.expect_value(t, off.info.subtitle_stream, -1)
 	}
 }
 

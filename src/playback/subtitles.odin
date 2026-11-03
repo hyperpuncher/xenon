@@ -1,5 +1,6 @@
 package playback
 
+import pref "../preferences"
 import "core:strings"
 import "core:sync"
 
@@ -15,8 +16,8 @@ Subtitle_Track :: struct {
 	header:                 []u8,
 }
 
-find_subtitles :: proc(r: ^Reader) {
-	r.subtitle_allocator = context.allocator
+find_subtitles :: proc(r: ^Reader, order: pref.Priority = pref.DEFAULT.subtitles) {
+	r.track_allocator = context.allocator
 	r.info.subtitle_stream = -1
 	best := -1
 	for i in 0 ..< r.format.nb_streams {
@@ -40,9 +41,9 @@ find_subtitles :: proc(r: ^Reader) {
 			}
 		}
 		append(&r.info.subtitles, track)
-		if track.kind == .Unsupported ||
-		   (track.language != "eng" && track.language != "en") {continue}
-		score := 0
+		rank := pref.rank(order, track.language)
+		if track.kind == .Unsupported || rank == 0 {continue}
+		score := rank * 100
 		if stream.disposition & 1 != 0 {score += 1}
 		if stream.disposition & 64 != 0 {score -= 4} 	// Prefer full dialogue over forced-only tracks.
 		if stream.disposition & 128 != 0 {score -= 1}

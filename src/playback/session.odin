@@ -1,5 +1,6 @@
 package playback
 
+import pref "../preferences"
 import queue "core:container/queue"
 import "core:math"
 import "core:strings"
@@ -20,6 +21,8 @@ Session :: struct {
 	subtitle_stream:                     i32,
 	bytes:                               i64,
 	position, start:                     f64,
+	preferences:                         pref.Config,
+	initial_subtitle:                    i32,
 }
 
 // Call with the mutex held. EOF cannot refill a missing video or audio queue.
@@ -36,13 +39,20 @@ prefill :: proc(s: ^Session, target: f64) -> (ready, exhausted: bool) {
 }
 
 // One worker owns the demuxer. Hold mutex when reading shared state or queues.
-open :: proc(source: string, position: f64 = 0, audio_stream: i32 = -1) -> ^Session {
+open :: proc(
+	source: string,
+	position: f64 = 0,
+	audio_stream: i32 = -1,
+	preferences: pref.Config = pref.DEFAULT,
+	subtitle: i32 = -2,
+) -> ^Session {
 	s := new(Session)
 	path := strings.clone_to_cstring(source)
 	s.reader = reader_create(path)
 	delete(path)
 	if s.reader == nil {free(s); return nil}
 	s.audio_stream, s.position, s.start = audio_stream, position, position
+	s.preferences, s.initial_subtitle = preferences, subtitle
 	s.worker = thread.create(work)
 	if s.worker == nil {reader_close(s.reader); free(s); return nil}
 	s.worker.data = s
@@ -76,11 +86,11 @@ work :: proc(worker: ^thread.Thread) {
 	sync.mutex_lock(&s.mutex)
 	start := s.start
 	sync.mutex_unlock(&s.mutex)
-	result := reader_open(s.reader, s.audio_stream, start)
+	result := reader_open(s.reader, s.audio_stream, start, s.preferences, s.initial_subtitle)
 	sync.mutex_lock(&s.mutex)
 	defer sync.mutex_unlock(&s.mutex)
-	if result < 0 {s.error = result; return}
 	reader_info(s.reader, &s.info)
+	if result < 0 {s.error = result; return}
 	s.subtitle_stream = s.info.subtitle_stream
 	s.ready = !s.seek_requested
 	for !s.stopped {

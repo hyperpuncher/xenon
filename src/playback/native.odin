@@ -1,6 +1,7 @@
 package playback
 
 import nf "../nfs"
+import pref "../preferences"
 import "base:runtime"
 import "core:c"
 import "core:math"
@@ -9,21 +10,21 @@ import "core:strings"
 import "core:sync"
 
 Reader :: struct {
-	source:             string,
-	cancelled:          bool,
-	stage:              i32,
-	nfs:                ^nf.NFS_Context,
-	file:               ^nf.NFS_File,
-	size:               i64,
-	io:                 ^AVIOContext,
-	format:             ^AVFormatContext,
-	mux:                [2]^AVFormatContext,
-	indices:            [2]i32,
-	origin:             f64,
-	info:               Info,
-	subtitle_decoder:   ^AVCodecContext,
-	subtitle_allocator: mem.Allocator,
-	preroll:            [dynamic]^Packet,
+	source:           string,
+	cancelled:        bool,
+	stage:            i32,
+	nfs:              ^nf.NFS_Context,
+	file:             ^nf.NFS_File,
+	size:             i64,
+	io:               ^AVIOContext,
+	format:           ^AVFormatContext,
+	mux:              [2]^AVFormatContext,
+	indices:          [2]i32,
+	origin:           f64,
+	info:             Info,
+	subtitle_decoder: ^AVCodecContext,
+	track_allocator:  mem.Allocator,
+	preroll:          [dynamic]^Packet,
 }
 Packet :: struct {
 	packet:    ^AVPacket,
@@ -38,6 +39,7 @@ Info :: struct {
 	video_codec, audio_codec, sample_rate, channels, audio_profile: i32,
 	audio_stream:                                                   i32,
 	audio_language:                                                 [16]u8,
+	audio_tracks:                                                   [dynamic]Audio_Track, // Borrowed until reader_close.
 	subtitle_stream:                                                i32,
 	subtitles:                                                      [dynamic]Subtitle_Track, // Borrowed until reader_close.
 }
@@ -82,7 +84,13 @@ reader_interrupt :: proc "c" (opaque: rawptr) -> c.int {
 	return c.int(sync.atomic_load(&r.cancelled))
 }
 
-reader_open :: proc(r: ^Reader, audio_stream: i32, position: f64) -> i32 {
+reader_open :: proc(
+	r: ^Reader,
+	audio_stream: i32,
+	position: f64,
+	preferences: pref.Config = pref.DEFAULT,
+	subtitle: i32 = -2,
+) -> i32 {
 	if avformat_version() >> 16 != 63 ||
 	   avcodec_version() >> 16 != 63 ||
 	   avutil_version() >> 16 != 61 {return WRONG_FFMPEG}
@@ -103,7 +111,9 @@ reader_open :: proc(r: ^Reader, audio_stream: i32, position: f64) -> i32 {
 	if result < 0 {return result}
 	r.indices[0] = av_find_best_stream(r.format, 0, -1, -1, nil, 0)
 	if r.indices[0] < 0 {return UNSUPPORTED_VIDEO}
-	r.indices[1] = audio_stream < 0 ? original_audio(r.format) : audio_stream
+	r.info.audio_stream = -1
+	find_audio(r)
+	r.indices[1] = audio_stream < 0 ? original_audio(r.format, preferences.audio) : audio_stream
 	if audio_stream < 0 && r.indices[1] < 0 {return NO_ORIGINAL_AUDIO}
 	if r.indices[1] < 0 || u32(r.indices[1]) >= r.format.nb_streams {return UNSUPPORTED_AUDIO}
 	video, audio := r.format.streams[r.indices[0]], r.format.streams[r.indices[1]]
@@ -111,8 +121,7 @@ reader_open :: proc(r: ^Reader, audio_stream: i32, position: f64) -> i32 {
 	if ap.codec_type != 1 {return UNSUPPORTED_AUDIO}
 	r.info.audio_stream = r.indices[1]
 	copy(r.info.audio_language[:15], metadata(audio.metadata, "language"))
-	video_codec, audio_codec :=
-		string(avcodec_get_name(vp.codec_id)), string(avcodec_get_name(ap.codec_id))
+	video_codec := string(avcodec_get_name(vp.codec_id))
 	switch video_codec {
 	case "h264":
 		if vp.profile == 110 {return HIGH10}
@@ -126,21 +135,8 @@ reader_open :: proc(r: ^Reader, audio_stream: i32, position: f64) -> i32 {
 	case:
 		return UNSUPPORTED_VIDEO
 	}
-	switch audio_codec {
-	case "aac":
-		if ap.extradata_size < 2 {return UNSUPPORTED_AUDIO}
-		asc := cast([^]u8)ap.extradata
-		if _, valid := aac_config({asc[0], asc[1]}); !valid {return UNSUPPORTED_AUDIO}
-		r.info.audio_codec = 1
-	case "ac3":
-		r.info.audio_codec = 2
-	case "eac3":
-		r.info.audio_codec = 3
-	case "dts":
-		r.info.audio_codec = 4
-	case:
-		return UNSUPPORTED_AUDIO
-	}
+	r.info.audio_codec = supported_audio_codec(ap)
+	if r.info.audio_codec == 0 {return UNSUPPORTED_AUDIO}
 	if !reset_framing(r) {return ERROR_INVALID_DATA}
 	rate := av_guess_frame_rate(r.format, video, nil)
 	r.info.width, r.info.height = vp.width, vp.height
@@ -150,7 +146,8 @@ reader_open :: proc(r: ^Reader, audio_stream: i32, position: f64) -> i32 {
 		ap.sample_rate, ap.channel_layout.channels, ap.profile
 	r.info.duration = r.format.duration == NO_PTS ? 0 : f64(r.format.duration) / 1e6
 	r.origin = r.format.start_time == NO_PTS ? 0 : f64(r.format.start_time) / 1e6
-	find_subtitles(r)
+	find_subtitles(r, preferences.subtitles)
+	if subtitle != -2 && !reader_select_subtitle(r, subtitle) {return ERROR_INVALID_DATA}
 	if position > 0 {return reader_seek(r, position)}
 	return 0
 }
@@ -240,9 +237,16 @@ reader_close :: proc(r: ^Reader) {
 	for packet in r.preroll {packet_free(packet)}
 	delete(r.preroll)
 	for track in r.info.subtitles {
-		delete(track.language, r.subtitle_allocator); delete(track.title, r.subtitle_allocator)
-		delete(track.codec, r.subtitle_allocator); delete(track.header, r.subtitle_allocator)
+		delete(track.language, r.track_allocator); delete(track.title, r.track_allocator)
+		delete(track.codec, r.track_allocator); delete(track.header, r.track_allocator)
 	}
+	for track in r.info.audio_tracks {
+		delete(
+			track.language,
+			r.track_allocator,
+		); delete(track.title, r.track_allocator); delete(track.codec, r.track_allocator)
+	}
+	delete(r.info.audio_tracks)
 	delete(r.info.subtitles)
 	for mux in r.mux {if mux != nil {avformat_free_context(mux)}}
 	if r.format != nil {avformat_close_input(&r.format)}

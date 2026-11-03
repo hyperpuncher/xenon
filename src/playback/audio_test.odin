@@ -1,8 +1,51 @@
 #+test
 package playback
 
+import pref "../preferences"
 import "core:strings"
 import "core:testing"
+
+@(test)
+language_priorities_and_explicit_original_markers_choose_real_streams :: proc(t: ^testing.T) {
+	for name in ([]string{"language-order.mkv", "language-original.mkv"}) {
+		path := fixture(name)
+		defer delete(path)
+		for wanted, index in ([]pref.Language{.eng, .jpn, .kor}) {
+			config := pref.DEFAULT
+			config.audio = {}
+			config.audio[0] = wanted
+			r := reader_create(path)
+			defer reader_close(r)
+			if !testing.expect_value(t, reader_open(r, -1, 0, config), 0) {continue}
+			expected := i32(index + 1)
+			if name == "language-original.mkv" {expected = 2}
+			testing.expect_value(t, r.info.audio_stream, expected)
+			testing.expect_value(t, len(r.info.audio_tracks), 4)
+			testing.expect(
+				t,
+				!r.info.audio_tracks[3].original,
+				"commentary must not be marked original",
+			)
+		}
+	}
+	path := fixture("language-original.mkv")
+	defer delete(path)
+	r := reader_create(path)
+	defer reader_close(r)
+	if testing.expect_value(t, reader_open(r, 1, 1), 0) {
+		testing.expect_value(t, r.info.audio_stream, 1)
+	}
+}
+
+@(test)
+unnamed_audio_is_not_evidence_of_original_language :: proc(t: ^testing.T) {
+	testing.expect_value(
+		t,
+		audio_score(0, "", "jpn", ""),
+		audio_score(0, "English main", "eng", ""),
+	)
+	testing.expect(t, audio_score(DISPOSITION_ORIGINAL, "Original Commentary", "eng", "") < 0)
+}
 
 @(test)
 original_audio_overrides_a_default_dub_without_english_bias :: proc(t: ^testing.T) {

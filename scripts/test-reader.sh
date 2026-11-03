@@ -23,6 +23,13 @@ ffmpeg -v error -i "$fixtures/original.mkv" -map 0 -c copy \
 	-metadata:s:a:0 language=eng -metadata:s:a:1 language=jpn "$fixtures/japanese-original.mkv"
 ffmpeg -v error -i "$fixtures/original.mkv" -map 0 -c:v copy -c:a:0 copy -c:a:1 flac \
 	-metadata:s:a:0 title=Dub -metadata:s:a:1 title=Original -disposition:a:1 original "$fixtures/unsupported-original.mkv"
+ffmpeg -v error -i "$fixtures/avc-aac.mp4" -map 0:v -map 0:a -map 0:a -map 0:a -map 0:a -c copy \
+	-metadata:s:a:0 language=eng -metadata:s:a:0 title="English main" -disposition:a:0 0 \
+	-metadata:s:a:1 language=jpn -disposition:a:1 0 \
+	-metadata:s:a:2 language=kor -disposition:a:2 0 \
+	-metadata:s:a:3 language=eng -metadata:s:a:3 title="Original Commentary" -disposition:a:3 original "$fixtures/language-order.mkv"
+ffmpeg -v error -i "$fixtures/language-order.mkv" -map 0 -c copy \
+	-disposition:a:1 original "$fixtures/language-original.mkv"
 printf '1\n00:00:00,500 --> 00:00:02,500\n<i>Hello</i> [door closes]\nsecond line\n\n2\n00:00:01,000 --> 00:00:25,000\nA long caption\n' >"$fixtures/captions.srt"
 printf '[Script Info]\nScriptType: v4.00+\nPlayResX: 1280\nPlayResY: 720\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,30,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,1,0,2,20,20,20,1\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.75,0:00:04.00,Default,,0,0,0,,{\\\\an8}A sign\n' >"$fixtures/styled.ass"
 ffmpeg -v error -i "$fixtures/long.mp4" -i "$fixtures/captions.srt" -i "$fixtures/styled.ass" \
