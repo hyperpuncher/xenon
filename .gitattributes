@@ -1,0 +1,2 @@
+# Keep dependency patches unchanged, including upstream line endings.
+patches/*.patch -text -whitespace

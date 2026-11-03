@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source scripts/tv-env.sh
-root="$PWD/.cache/subtitles"
+root="$WEBOS_TOOLCHAIN/subtitles"
 prefix="$root/install"
-stamp=$(sha256sum "$0" | cut -d' ' -f1)
+stamp=$(sha256sum "$0" scripts/toolchain.sources scripts/setup-platform.sh scripts/platform/CMakeLists.txt | sha256sum | cut -d' ' -f1)
 if [[ -f "$root/ready-$stamp" ]]; then exit 0; fi
 mkdir -p "$root/sources" "$prefix/lib/pkgconfig" "$prefix/share/licenses"
 fetch() {
@@ -39,8 +39,7 @@ cp "$ttf_source/harfbuzz/COPYING" "$prefix/share/licenses/HarfBuzz.txt"
 cp "$ttf_source/freetype/docs/FTL.TXT" "$prefix/share/licenses/FreeType.txt"
 printf '%s\n' 'This software is based in part on the work of the FreeType Team.' >"$prefix/share/licenses/FreeType-notice.txt"
 # Keep the same media formats and codecs, and add only the SubRip decoder.
-ff_source="$WEBOS_TOOLCHAIN/src/reader-ffmpeg-9.0.2"
-[[ $(git -C "$ff_source" rev-parse HEAD) == 946fcce07b6dcd0331c8cc609192aeff5e1924f8 ]]
+ff_source="$WEBOS_TOOLCHAIN/src/ffmpeg"
 mkdir -p "$root/ffmpeg-build"
 (
 	cd "$root/ffmpeg-build"

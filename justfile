@@ -44,9 +44,13 @@ probe source position="0" audio="-1":
 	mkdir -p build
 	odin run src/probe -vet -out:build/probe -- {{quote(source)}} {{quote(position)}} {{quote(audio)}}
 
-# These tasks use the existing webOS toolchain. They do not install on the TV.
+# Build this project’s pinned webOS tools and libraries. Does not access the TV.
 tv-setup:
+	bun install --frozen-lockfile
+	bash scripts/setup-toolchain.sh
+	bash scripts/setup-platform.sh
 	bash scripts/setup-nfs.sh
+	bash scripts/setup-subtitles.sh
 
 tv-check:
 	bash -c 'source scripts/tv-env.sh; "$compiler" check src/tv -target:linux_arm32 -vet'

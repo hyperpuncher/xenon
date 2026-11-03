@@ -24,3 +24,11 @@ just dev /path/to/media
 just check
 just test
 ```
+
+TV builds use this project’s pinned tools and libraries in `.cache/toolchain`.
+a LeanTube checkout is not needed. setup and builds do not access the TV.
+
+```sh
+just tv-setup
+just tv-build
+```

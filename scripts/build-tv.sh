@@ -3,7 +3,7 @@ set -euo pipefail
 umask 022
 bash scripts/setup-subtitles.sh
 source scripts/tv-env.sh
-subtitle_libs="$PWD/.cache/subtitles/install"
+subtitle_libs="$WEBOS_TOOLCHAIN/subtitles/install"
 # Start with an empty package so removed dependencies cannot remain in it.
 if [[ -d build/tv-app ]]; then trash -- build/tv-app; fi
 mkdir -p build/tv build/tv-app/lib build/tv-app/licenses build/tv-app/app
