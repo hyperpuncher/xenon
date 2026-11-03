@@ -212,7 +212,7 @@ layout :: proc(renderer: ^sdl.Renderer) {
 				{
 					layout = {
 						sizing = {clay.SizingGrow(), clay.SizingFixed(38)},
-						childGap = 22,
+						childGap = 12,
 						childAlignment = {y = .Center},
 					},
 				},
