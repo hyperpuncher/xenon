@@ -40,7 +40,7 @@ seek_wakes_a_full_reader_and_applies_the_latest_target :: proc(t: ^testing.T) {
 	sync.mutex_lock(&s.mutex)
 	testing.expect_value(t, s.error, 0)
 	testing.expect_value(t, s.start, f64(5))
-	for &packets in s.packets {
+	for &packets in s.packets[:2] {
 		testing.expect(t, queue.len(packets) > 0)
 		if queue.len(packets) > 0 {
 			testing.expect(t, queue.front(&packets).info.pts <= 5)

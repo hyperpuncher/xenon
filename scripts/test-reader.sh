@@ -21,4 +21,11 @@ ffmpeg -v error -i "$fixtures/original.mkv" -map 0 -c copy \
 	-metadata:s:a:0 language=eng -metadata:s:a:1 language=jpn "$fixtures/japanese-original.mkv"
 ffmpeg -v error -i "$fixtures/original.mkv" -map 0 -c:v copy -c:a:0 copy -c:a:1 flac \
 	-metadata:s:a:0 title=Dub -metadata:s:a:1 title=Original -disposition:a:1 original "$fixtures/unsupported-original.mkv"
+printf '1\n00:00:00,500 --> 00:00:02,500\n<i>Hello</i> [door closes]\nsecond line\n\n2\n00:00:01,000 --> 00:00:25,000\nA long caption\n' >"$fixtures/captions.srt"
+printf '[Script Info]\nScriptType: v4.00+\nPlayResX: 1280\nPlayResY: 720\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,30,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,1,0,2,20,20,20,1\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.75,0:00:04.00,Default,,0,0,0,,{\\\\an8}A sign\n' >"$fixtures/styled.ass"
+ffmpeg -v error -i "$fixtures/long.mp4" -i "$fixtures/captions.srt" -i "$fixtures/styled.ass" \
+	-map 0:v -map 0:a -map 1 -map 1 -map 2 -c copy \
+	-metadata:s:s:0 language=eng -metadata:s:s:0 title="English SDH" -disposition:s:0 default \
+	-metadata:s:s:1 language=eng -metadata:s:s:1 title="Forced" -disposition:s:1 forced \
+	-metadata:s:s:2 language=rus -metadata:s:s:2 title="Signs" -disposition:s:2 0 "$fixtures/subtitles.mkv"
 odin test src/playback -all-packages -vet -out:build/reader-test -define:MEDIA_FIXTURES="$fixtures" -define:ODIN_TEST_THREADS=1

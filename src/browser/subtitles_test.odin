@@ -1,0 +1,109 @@
+#+test
+package browser
+
+import clay "../../vendor/clay"
+import subs "../subtitles"
+import "core:strings"
+import "core:testing"
+import sdl "vendor:sdl3"
+
+@(test)
+subtitle_menu_selects_tracks_or_off_without_seeking_on_hover :: proc(t: ^testing.T) {
+	surface := sdl.CreateSurface(1280, 800, .RGBA32)
+	assert(surface != nil)
+	defer sdl.DestroySurface(surface)
+	renderer := sdl.CreateSoftwareRenderer(surface)
+	assert(renderer != nil)
+	defer sdl.DestroyRenderer(renderer)
+	defer close()
+	assert(init(renderer))
+	append(
+		&subtitle_options,
+		Subtitle_Option{2, strings.clone("eng · subrip · English"), true},
+		Subtitle_Option{4, strings.clone("rus · ass · Signs"), true},
+		Subtitle_Option{5, strings.clone("eng · hdmv_pgs_subtitle · not supported"), false},
+	)
+	subtitle_selected = 2
+	assert(draw_player(renderer, {10, 100, false, false, true}))
+	button := clay.GetElementData(clay.ID("player-subtitles")).boundingBox
+	x, y: f32
+	assert(
+		sdl.RenderCoordinatesToWindow(
+			renderer,
+			button.x + button.width / 2,
+			button.y + button.height / 2,
+			&x,
+			&y,
+		),
+	)
+	toggle, target := player_pointer(renderer, x, y, false, 100)
+	testing.expect(t, !toggle && target < 0 && !subtitle_menu)
+	toggle, target = player_pointer(renderer, x, y, true, 100, true)
+	testing.expect(t, subtitle_menu && !toggle && target < 0)
+	testing.expect_value(t, subtitle_request, -2)
+	testing.expect(t, subtitle_key(sdl.K_DOWN, false))
+	testing.expect(t, subtitle_key(sdl.K_RETURN, true))
+	testing.expect_value(t, subtitle_request, -2)
+	testing.expect(t, subtitle_key(sdl.K_RETURN, false))
+	testing.expect_value(t, subtitle_request, 4)
+	subtitle_request = -2
+	open_subtitle_menu()
+	subtitle_wheel({integer_y = -10})
+	testing.expect_value(t, subtitle_row, 3)
+	pick_subtitle(3)
+	testing.expect(
+		t,
+		subtitle_menu && subtitle_request == -2,
+		"unsupported image tracks must stay disabled",
+	)
+	testing.expect(t, subtitle_key(sdl.K_ESCAPE, false))
+	testing.expect(t, !subtitle_menu)
+	open_subtitle_menu()
+	subtitle_wheel({integer_y = 10})
+	testing.expect_value(t, subtitle_row, 0)
+	assert(draw_player(renderer, {10, 100, false, false, true}))
+	row := clay.GetElementData(clay.ID("subtitle-row", 0)).boundingBox
+	assert(
+		sdl.RenderCoordinatesToWindow(
+			renderer,
+			row.x + row.width / 2,
+			row.y + row.height / 2,
+			&x,
+			&y,
+		),
+	)
+	toggle, target = player_pointer(renderer, x, y, true, 100, true)
+	testing.expect(t, !toggle && target < 0 && !subtitle_menu)
+	testing.expect_value(t, subtitle_request, -1)
+	_ = set_pointer(renderer, -1, -1, false)
+}
+
+@(test)
+subtitles_remain_when_player_controls_are_hidden :: proc(t: ^testing.T) {
+	surface := sdl.CreateSurface(1920, 1080, .RGBA32)
+	assert(surface != nil)
+	defer sdl.DestroySurface(surface)
+	renderer := sdl.CreateSoftwareRenderer(surface)
+	assert(renderer != nil)
+	defer sdl.DestroyRenderer(renderer)
+	defer close()
+	assert(init(renderer))
+	assert(subs.open(&subtitle_overlay, nil, true, 1920, 1080))
+	subs.push(&subtitle_overlay, "0,0,Default,,0,0,0,,A caption", 0, 2)
+	_, ok := subs.update(&subtitle_overlay, renderer, 1)
+	assert(ok && subtitle_overlay.texture != nil)
+	assert(draw_player(renderer, {1, 100, false, false, false}))
+	visible := false
+	box := subtitle_overlay.rect
+	for y := i32(box.y); y < i32(box.y + box.h); y += 2 {
+		for x := i32(box.x); x < i32(box.x + box.w); x += 2 {
+			alpha: u8
+			assert(sdl.ReadSurfacePixel(surface, x, y, nil, nil, nil, &alpha))
+			if alpha > 200 {visible = true}
+		}
+	}
+	testing.expect(t, visible)
+	testing.expect(t, !clay.GetElementData(clay.ID("player-toggle")).found)
+	clear_subtitles()
+	assert(draw_player(renderer, {1, 100, false, false, false}))
+}

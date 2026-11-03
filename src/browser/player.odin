@@ -1,6 +1,7 @@
 package browser
 
 import clay "../../vendor/clay"
+import subs "../subtitles"
 import "core:fmt"
 import sdl "vendor:sdl3"
 
@@ -62,17 +63,19 @@ player_fade :: proc(renderer: ^sdl.Renderer) -> bool {
 	return sdl.RenderTextureTiled(renderer, player_fade_texture, nil, 1, &rect)
 }
 
-// Report the hovered action. Only a button press in the caller activates it.
+// Update subtitle controls and report the hovered native player action.
 player_pointer :: proc(
 	renderer: ^sdl.Renderer,
 	x, y: f32,
 	down: bool,
 	duration: f64,
+	click: bool = false,
 ) -> (
 	toggle: bool,
 	target: f64,
 ) {
 	if !set_pointer(renderer, x, y, down) {return false, -1}
+	if subtitle_pointer(click) {return false, -1}
 	if clay.PointerOver(clay.ID("player-toggle")) {return true, -1}
 	if duration <= 0 || !clay.PointerOver(clay.ID("player-seek")) {return false, -1}
 	box := clay.GetElementData(clay.ID("player-seek")).boundingBox
@@ -91,6 +94,7 @@ draw_player :: proc(renderer: ^sdl.Renderer, view: Player_View) -> bool {
 	   !sdl.SetRenderDrawColor(renderer, 0, 0, 0, 0) ||
 	   !sdl.RenderClear(renderer) {return false}
 	if view.visible && !player_fade(renderer) {return false}
+	if !subs.draw(&subtitle_overlay, renderer) {return false}
 	clay.BeginLayout()
 	if clay.UI(clay.ID("player"))(
 	{
@@ -180,8 +184,21 @@ draw_player :: proc(renderer: ^sdl.Renderer, view: Player_View) -> bool {
 					}
 				}
 				label(time_label(view.duration > 0 ? view.duration : -1), 3, MUTED, .None)
+				if len(subtitle_options) > 0 {
+					if clay.UI(clay.ID("player-subtitles"))(
+					{
+						layout = {
+							sizing = {clay.SizingFixed(64), clay.SizingFixed(56)},
+							childAlignment = {x = .Center, y = .Center},
+						},
+						backgroundColor = subtitle_menu || clay.PointerOver(clay.ID("player-subtitles")) ? FOCUS : clay.Color{},
+						cornerRadius = clay.CornerRadiusAll(12),
+					},
+					) {label("CC", 0, subtitle_selected >= 0 ? TEXT : MUTED, .None)}
+				}
 			}
 		}
 	}
+	if view.visible {subtitle_layout()}
 	return render_commands(renderer, clay.EndLayout(0))
 }

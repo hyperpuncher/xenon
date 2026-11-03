@@ -3,6 +3,7 @@ package main
 import ui "../browser"
 import "../nfs"
 import p "../playback"
+import subs "../subtitles"
 import "base:runtime"
 import "core:c"
 import queue "core:container/queue"
@@ -86,6 +87,8 @@ close_decoder :: proc() -> bool {
 }
 
 stop_player :: proc() -> bool {
+	ui.clear_subtitles()
+	configured_subtitle = -2
 	save_playback_progress()
 	delete(watch_source); watch_source = ""; watch_position = -1
 	if session != nil {p.reader_cancel(session.reader)}
@@ -131,6 +134,7 @@ seek_player :: proc(target: f64) {
 	if api != nil && !seek_pending {_ = pause(api)}
 	position, requested_start = target, target
 	seek_pending = true
+	subs.flush(&ui.subtitle_overlay)
 	sent_eos = false
 	seek_started_at = sdl.GetTicks()
 	// Combine held-key repeats before touching the reader or decoder.
@@ -272,7 +276,7 @@ poll_player :: proc() {
 	duration = session.info.duration
 	if api == nil || seek_pending {
 		ready := true
-		for &packets in session.packets {
+		for &packets in session.packets[:2] {
 			if queue.len(packets) == 0 {ready = false; break}
 			head, tail := queue.front(&packets).info, queue.back(&packets).info
 			if !session.eof &&
@@ -315,6 +319,7 @@ poll_player :: proc() {
 		   0 {play_error = "display bind failed"; running = false; return}
 		bound = true
 	}
+	poll_subtitles()
 	if !feed_track(1) ||
 	   !feed_track(0) {play_error = "decoder packet feed failed"; running = false; return}
 	frame := sync.atomic_load(&status.frame_ns)

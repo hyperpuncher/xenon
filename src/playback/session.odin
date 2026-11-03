@@ -13,10 +13,11 @@ Session :: struct {
 	worker:                              ^thread.Thread,
 	mutex:                               sync.Mutex,
 	changed:                             sync.Cond,
-	packets:                             [2]queue.Queue(^Packet),
+	packets:                             [3]queue.Queue(^Packet),
 	info:                                Info,
 	ready, stopped, eof, seek_requested: bool,
 	error, audio_stream:                 i32,
+	subtitle_stream:                     i32,
 	bytes:                               i64,
 	position, start:                     f64,
 }
@@ -67,16 +68,21 @@ work :: proc(worker: ^thread.Thread) {
 	defer sync.mutex_unlock(&s.mutex)
 	if result < 0 {s.error = result; return}
 	reader_info(s.reader, &s.info)
+	s.subtitle_stream = s.info.subtitle_stream
 	s.ready = !s.seek_requested
 	for !s.stopped {
 		if s.seek_requested {
 			target := s.start
 			s.seek_requested = false
+			subtitle := s.subtitle_stream
 			sync.mutex_unlock(&s.mutex)
+			if subtitle !=
+			   s.reader.info.subtitle_stream {_ = reader_select_subtitle(s.reader, subtitle)}
 			result = reader_seek(s.reader, target)
 			sync.mutex_lock(&s.mutex)
 			if s.seek_requested {continue}
 			if result < 0 {s.error = result; return}
+			s.info.subtitle_stream = s.reader.info.subtitle_stream
 			s.ready = true
 		}
 		if s.eof {sync.cond_wait(&s.changed, &s.mutex); continue}
@@ -90,16 +96,16 @@ work :: proc(worker: ^thread.Thread) {
 			continue
 		}
 		info := packet.info
-		if info.size > MAX_BYTES {packet_free(packet); s.error = -12; return}
+		if packet.bytes > MAX_BYTES {packet_free(packet); s.error = -12; return}
 		for !s.stopped &&
 		    !s.seek_requested &&
-		    (s.bytes + i64(info.size) > MAX_BYTES || info.pts > s.position + MAX_SECONDS) {
+		    (s.bytes + packet.bytes > MAX_BYTES || info.pts > s.position + MAX_SECONDS) {
 			sync.cond_wait(&s.changed, &s.mutex)
 		}
 		if s.stopped || s.seek_requested {packet_free(packet); continue}
 		ok, _ := queue.push_back(&s.packets[info.track], packet)
 		if !ok {packet_free(packet); s.error = -12; return}
-		s.bytes += i64(info.size)
+		s.bytes += packet.bytes
 	}
 }
 

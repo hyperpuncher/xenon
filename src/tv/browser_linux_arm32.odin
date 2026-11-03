@@ -13,6 +13,7 @@ handle_remote :: proc(key: sdl.Keycode, repeated: bool) {
 		if !ui.running {running = false}
 		return
 	}
+	if ui.subtitle_key(key, repeated) {show_controls(); return}
 	if back {
 		if library_mode {if stop_player() {ui.notice = ""; library_dirty = true}} else {running = false}
 		return
@@ -36,7 +37,7 @@ handle_remote :: proc(key: sdl.Keycode, repeated: bool) {
 
 handle_pointer :: proc(renderer: ^sdl.Renderer, x, y: f32, down, click: bool) {
 	if session != nil {
-		toggle, target := ui.player_pointer(renderer, x, y, down, duration)
+		toggle, target := ui.player_pointer(renderer, x, y, down, duration, click)
 		show_controls()
 		if click {
 			if toggle {set_paused(!paused)} else if target >= 0 && target != position {seek_player(target)}

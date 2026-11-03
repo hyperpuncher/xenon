@@ -9,23 +9,28 @@ import "core:strings"
 import "core:sync"
 
 Reader :: struct {
-	source:    string,
-	cancelled: bool,
-	stage:     i32,
-	nfs:       ^nf.NFS_Context,
-	file:      ^nf.NFS_File,
-	size:      i64,
-	io:        ^AVIOContext,
-	format:    ^AVFormatContext,
-	mux:       [2]^AVFormatContext,
-	indices:   [2]i32,
-	origin:    f64,
-	info:      Info,
+	source:             string,
+	cancelled:          bool,
+	stage:              i32,
+	nfs:                ^nf.NFS_Context,
+	file:               ^nf.NFS_File,
+	size:               i64,
+	io:                 ^AVIOContext,
+	format:             ^AVFormatContext,
+	mux:                [2]^AVFormatContext,
+	indices:            [2]i32,
+	origin:             f64,
+	info:               Info,
+	subtitle_decoder:   ^AVCodecContext,
+	subtitle_allocator: mem.Allocator,
+	preroll:            [dynamic]^Packet,
 }
 Packet :: struct {
 	packet:    ^AVPacket,
 	info:      Packet_Info,
 	allocator: mem.Allocator,
+	subtitle:  AVSubtitle,
+	bytes:     i64,
 }
 Info :: struct {
 	duration:                                                       f64,
@@ -33,6 +38,8 @@ Info :: struct {
 	video_codec, audio_codec, sample_rate, channels, audio_profile: i32,
 	audio_stream:                                                   i32,
 	audio_language:                                                 [16]u8,
+	subtitle_stream:                                                i32,
+	subtitles:                                                      [dynamic]Subtitle_Track, // Borrowed until reader_close.
 }
 Packet_Info :: struct {
 	data:          [^]u8,
@@ -143,14 +150,22 @@ reader_open :: proc(r: ^Reader, audio_stream: i32, position: f64) -> i32 {
 		ap.sample_rate, ap.channel_layout.channels, ap.profile
 	r.info.duration = r.format.duration == NO_PTS ? 0 : f64(r.format.duration) / 1e6
 	r.origin = r.format.start_time == NO_PTS ? 0 : f64(r.format.start_time) / 1e6
-	if position > 0 {return av_seek_frame(r.format, -1, i64((position + r.origin) * 1e6), 1)}
+	find_subtitles(r)
+	if position > 0 {return reader_seek(r, position)}
 	return 0
 }
 
 reader_seek :: proc(r: ^Reader, position: f64) -> i32 {
 	if position < 0 || math.is_nan(position) || math.is_inf(position) {return ERROR_ARGUMENT}
+	for packet in r.preroll {packet_free(packet)}
+	delete(r.preroll); r.preroll = nil
 	result := av_seek_frame(r.format, -1, i64((position + r.origin) * 1e6), 1)
 	if result < 0 {return result}
+	if r.subtitle_decoder != nil {avcodec_flush_buffers(r.subtitle_decoder)}
+	if position > 0 && recover_subtitle_preroll(r, position) {
+		result = av_seek_frame(r.format, -1, i64((position + r.origin) * 1e6), 1)
+		if result < 0 {return result}
+	}
 	return reset_framing(r) ? 0 : ERROR_INVALID_DATA
 }
 
@@ -158,6 +173,11 @@ reader_info :: proc(r: ^Reader, info: ^Info) {info^ = r.info}
 
 reader_next :: proc(r: ^Reader, result: ^i32) -> ^Packet {
 	result^ = 0
+	if len(r.preroll) > 0 {
+		packet := r.preroll[0]
+		ordered_remove(&r.preroll, 0)
+		return packet
+	}
 	for !sync.atomic_load(&r.cancelled) {
 		p := av_packet_alloc()
 		if p == nil {result^ = ERROR_MEMORY; return nil}
@@ -166,10 +186,12 @@ reader_next :: proc(r: ^Reader, result: ^i32) -> ^Packet {
 		track: i32 = -1
 		if p.stream_index == r.indices[0] {track = 0}
 		if p.stream_index == r.indices[1] {track = 1}
+		if p.stream_index == r.info.subtitle_stream {track = 2}
+		if track == 2 && p.size > 1024 * 1024 {av_packet_free(&p); continue}
 		if track < 0 || (p.pts == NO_PTS && p.dts == NO_PTS) {av_packet_free(&p); continue}
 		base := r.format.streams[p.stream_index].time_base
 		seconds := f64(base.num) / f64(base.den)
-		if r.mux[track] != nil {
+		if track < 2 && r.mux[track] != nil {
 			// Each framing muxer has one stream, regardless of the input index.
 			index := p.stream_index
 			p.stream_index = 0
@@ -189,6 +211,15 @@ reader_next :: proc(r: ^Reader, result: ^i32) -> ^Packet {
 			f64(p.pts == NO_PTS ? p.dts : p.pts) * seconds - r.origin,
 			f64(p.duration) * seconds,
 		}
+		out.bytes = i64(p.size)
+		if track == 2 && r.subtitle_decoder != nil {
+			av_packet_rescale_ts(p, base, {1, 1000})
+			got: c.int
+			if avcodec_decode_subtitle2(r.subtitle_decoder, &out.subtitle, &got, p) < 0 ||
+			   got == 0 ||
+			   out.subtitle.num_rects == 0 {packet_free(out); continue}
+			for i in 0 ..< out.subtitle.num_rects {out.bytes += i64(len(string(out.subtitle.rects[i].ass)))}
+		}
 		return out
 	}
 	result^ = ERROR_EXIT
@@ -198,12 +229,21 @@ reader_next :: proc(r: ^Reader, result: ^i32) -> ^Packet {
 packet_info :: proc(packet: ^Packet, info: ^Packet_Info) {info^ = packet.info}
 packet_free :: proc(packet: ^Packet) {
 	if packet == nil {return}
+	avsubtitle_free(&packet.subtitle)
 	av_packet_free(&packet.packet)
 	free(packet, packet.allocator)
 }
 reader_cancel :: proc(r: ^Reader) {if r != nil {sync.atomic_store(&r.cancelled, true)}}
 reader_close :: proc(r: ^Reader) {
 	if r == nil {return}
+	if r.subtitle_decoder != nil {avcodec_free_context(&r.subtitle_decoder)}
+	for packet in r.preroll {packet_free(packet)}
+	delete(r.preroll)
+	for track in r.info.subtitles {
+		delete(track.language, r.subtitle_allocator); delete(track.title, r.subtitle_allocator)
+		delete(track.codec, r.subtitle_allocator); delete(track.header, r.subtitle_allocator)
+	}
+	delete(r.info.subtitles)
 	for mux in r.mux {if mux != nil {avformat_free_context(mux)}}
 	if r.format != nil {avformat_close_input(&r.format)}
 	if r.io != nil {av_freep(&r.io.buffer); avio_context_free(&r.io)}

@@ -9,5 +9,5 @@ compiler="$WEBOS_TOOLCHAIN/odin/odin"
 cc="$sdk/bin/arm-webos-linux-gnueabi-gcc"
 cxx="$sdk/bin/arm-webos-linux-gnueabi-g++"
 sysroot="$sdk/arm-webos-linux-gnueabi/sysroot"
-ffmpeg="$platform/reader-ffmpeg"
+ffmpeg="$PWD/.cache/subtitles/ffmpeg"
 cpu=(-march=armv7-a -mfpu=neon -mfloat-abi=softfp)

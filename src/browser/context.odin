@@ -29,6 +29,7 @@ init :: proc(renderer: ^sdl.Renderer) -> bool {
 }
 
 close :: proc() {
+	clear_subtitles()
 	cancel_resume()
 	resume_lookup = nil
 	play_start = 0

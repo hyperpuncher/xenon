@@ -1,6 +1,7 @@
 package main
 
 import ui "../browser"
+import subs "../subtitles"
 import "base:runtime"
 import "core:c"
 import "core:encoding/json"
@@ -254,7 +255,10 @@ run :: proc() -> bool {
 					_ = ui.set_pointer(renderer, -1, -1, false)
 					handle_remote(ui.input_key(event.key.raw, event.key.key), event.key.repeat)
 				case .MOUSE_WHEEL:
-					if session == nil && library_mode {
+					if session != nil && ui.subtitle_menu {
+						ui.subtitle_wheel(event.wheel)
+						show_controls()
+					} else if session == nil && library_mode {
 						ui.library_wheel(event.wheel)
 						library_dirty = true
 					}
@@ -293,6 +297,11 @@ run :: proc() -> bool {
 			start_player(ui.play_start)
 			clear_video_surface(renderer)
 		}
+		if session != nil && ui.subtitle_request != -2 {
+			index := ui.subtitle_request
+			ui.subtitle_request = -2
+			change_subtitle(index)
+		}
 		if session != nil && running {
 			poll_player()
 			if library_mode && !running {
@@ -305,7 +314,12 @@ run :: proc() -> bool {
 				seek_pending ||
 				sync.atomic_load(&status.loaded) == 0 ||
 				(!paused && (sync.atomic_load(&status.frame_ns) < 0 || now - progress_at >= 1500))
-			visible := paused || buffering || now < controls_until
+			if sync.atomic_load(&status.frame_ns) >= 0 {
+				changed, ok := subs.update(&ui.subtitle_overlay, renderer, watch_position)
+				if !ok {fmt.eprintln("subtitle texture failed"); return false}
+				controls_dirty = controls_dirty || changed
+			}
+			visible := paused || buffering || ui.subtitle_menu || now < controls_until
 			if controls_dirty ||
 			   visible != controls_visible ||
 			   (visible && now - last_controls_frame >= (buffering ? 33 : 250)) {

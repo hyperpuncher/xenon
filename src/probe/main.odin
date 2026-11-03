@@ -22,8 +22,8 @@ main :: proc() {
 	if result < 0 {fmt.eprintln(p.reader_error(result), result); p.reader_close(r); os.exit(1)}
 	info: p.Info
 	p.reader_info(r, &info)
-	counts: [2]int
-	first: [2]f64 = {-1, -1}
+	counts: [3]int
+	first: [3]f64 = {-1, -1, -1}
 	framed := true
 	for _ in 0 ..< 1000 {
 		packet := p.reader_next(r, &result)

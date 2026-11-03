@@ -11,6 +11,7 @@ audio re-encoding.
 - [sdl3](https://www.libsdl.org/)
 - [clay](https://github.com/nicbarker/clay)
 - [ffmpeg](https://ffmpeg.org/)
+- [libass](https://github.com/libass/libass) 0.17.5 or later
 - [libnfs](https://github.com/sahlberg/libnfs)
 - [libjpeg-turbo](https://libjpeg-turbo.org/) 3 or later
 

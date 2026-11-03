@@ -16,6 +16,7 @@ AVPacket :: struct {
 	side_data:                 rawptr,
 	side_data_elems:           c.int,
 	duration:                  i64,
+	pos:                       i64,
 }
 Channel_Layout :: struct {
 	order, channels: c.int,
@@ -104,6 +105,26 @@ AVIOContext :: struct {
 	buf_ptr_max:                                                      rawptr,
 	bytes_read:                                                       i64,
 }
+AVIndexEntry :: struct {
+	pos, timestamp: i64,
+	flags_and_size: u32,
+	min_distance:   c.int,
+}
+AVCodec :: struct {}
+AVCodecContext :: struct {}
+AVSubtitleRect :: struct {
+	x, y, w, h, nb_colors: c.int,
+	data:                  [4]rawptr,
+	linesize:              [4]c.int,
+	flags, kind:           c.int,
+	text, ass:             cstring,
+}
+AVSubtitle :: struct {
+	format:                                          u16,
+	start_display_time, end_display_time, num_rects: u32,
+	rects:                                           [^]^AVSubtitleRect,
+	pts:                                             i64,
+}
 AVDictionary :: struct {}
 AVDictionaryEntry :: struct {
 	key, value: cstring,
@@ -121,6 +142,7 @@ SEEK_FORCE :: 0x20000
 
 foreign import avformat "system:avformat"
 foreign avformat {
+	avformat_index_get_entry_from_timestamp :: proc(_: ^AVStream, _: i64, _: c.int) -> ^AVIndexEntry ---
 	avformat_alloc_output_context2 :: proc(_: ^^AVFormatContext, _: rawptr, _: cstring, _: cstring) -> c.int ---
 	avformat_new_stream :: proc(_: ^AVFormatContext, _: rawptr) -> ^AVStream ---
 	avformat_write_header :: proc(_: ^AVFormatContext, _: ^^AVDictionary) -> c.int ---
@@ -142,6 +164,15 @@ foreign avformat {
 }
 foreign import avcodec "system:avcodec"
 foreign avcodec {
+	avcodec_find_decoder_by_name :: proc(_: cstring) -> ^AVCodec ---
+	avcodec_alloc_context3 :: proc(_: ^AVCodec) -> ^AVCodecContext ---
+	avcodec_parameters_to_context :: proc(_: ^AVCodecContext, _: ^Codec_Parameters) -> c.int ---
+	avcodec_open2 :: proc(_: ^AVCodecContext, _: ^AVCodec, _: ^^AVDictionary) -> c.int ---
+	avcodec_decode_subtitle2 :: proc(_: ^AVCodecContext, _: ^AVSubtitle, _: ^c.int, _: ^AVPacket) -> c.int ---
+	avcodec_flush_buffers :: proc(_: ^AVCodecContext) ---
+	avcodec_free_context :: proc(_: ^^AVCodecContext) ---
+	avsubtitle_free :: proc(_: ^AVSubtitle) ---
+	av_packet_rescale_ts :: proc(_: ^AVPacket, _: Rational, _: Rational) ---
 	avcodec_parameters_copy :: proc(_: ^Codec_Parameters, _: ^Codec_Parameters) -> c.int ---
 	avcodec_get_name :: proc(_: c.int) -> cstring ---
 	av_packet_from_data :: proc(_: ^AVPacket, _: [^]u8, _: c.int) -> c.int ---
@@ -152,6 +183,7 @@ foreign avcodec {
 }
 foreign import avutil "system:avutil"
 foreign avutil {
+	av_opt_set_q :: proc(_: rawptr, _: cstring, _: Rational, _: c.int) -> c.int ---
 	avutil_version :: proc() -> c.uint ---
 	av_version_info :: proc() -> cstring ---
 	av_log_set_level :: proc(_: c.int) ---

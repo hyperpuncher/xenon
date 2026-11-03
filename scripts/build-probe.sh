@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+bash scripts/setup-subtitles.sh
 source scripts/tv-env.sh
 mkdir -p build/tv
 "$compiler" build src/probe -target:linux_arm32 -microarch:cortex-a9 -build-mode:obj \
