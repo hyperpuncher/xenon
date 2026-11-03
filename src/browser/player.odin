@@ -75,7 +75,7 @@ player_pointer :: proc(
 	target: f64,
 ) {
 	if !set_pointer(renderer, x, y, down) {return false, -1}
-	if subtitle_pointer(click) {return false, -1}
+	if track_pointer(click) {return false, -1}
 	if clay.PointerOver(clay.ID("player-toggle")) {return true, -1}
 	if duration <= 0 || !clay.PointerOver(clay.ID("player-seek")) {return false, -1}
 	box := clay.GetElementData(clay.ID("player-seek")).boundingBox
@@ -181,21 +181,35 @@ draw_player :: proc(renderer: ^sdl.Renderer, view: Player_View) -> bool {
 					}
 				}
 				label(time_label(view.duration > 0 ? view.duration : -1), 1, MUTED, .None)
-				if len(subtitle_options) > 0 {
-					if clay.UI(clay.ID("player-subtitles"))(
+				if len(audio_menu.options) > 0 {
+					id := clay.ID("player-audio")
+					if clay.UI(id)(
 					{
 						layout = {
-							sizing = {clay.SizingFixed(64), clay.SizingFixed(56)},
-							childAlignment = {x = .Center, y = .Center},
+							sizing = {clay.SizingFixed(56), clay.SizingFixed(56)},
+							padding = clay.PaddingAll(8),
 						},
-						backgroundColor = subtitle_menu || clay.PointerOver(clay.ID("player-subtitles")) ? FOCUS : clay.Color{},
+						backgroundColor = pressed(id) ? MUTED : (audio_menu.open || clay.PointerOver(id) ? FOCUS : clay.Color{}),
 						cornerRadius = clay.CornerRadiusAll(12),
 					},
-					) {label("CC", 0, subtitle_selected >= 0 ? TEXT : MUTED, .None)}
+					) {tinted_icon(renderer, "app/icons/audio-lines.svg", TEXT, 40)}
+				}
+				if len(subtitle_menu.options) > 0 {
+					id := clay.ID("player-subtitles")
+					if clay.UI(id)(
+					{
+						layout = {
+							sizing = {clay.SizingFixed(56), clay.SizingFixed(56)},
+							padding = clay.PaddingAll(8),
+						},
+						backgroundColor = pressed(id) ? MUTED : (subtitle_menu.open || clay.PointerOver(id) ? FOCUS : clay.Color{}),
+						cornerRadius = clay.CornerRadiusAll(12),
+					},
+					) {tinted_icon(renderer, "app/icons/captions.svg", subtitle_menu.selected >= 0 ? TEXT : MUTED, 40)}
 				}
 			}
 		}
 	}
-	if view.visible {subtitle_layout()}
+	if view.visible {track_layout()}
 	return render_commands(renderer, clay.EndLayout(0))
 }

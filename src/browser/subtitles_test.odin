@@ -18,12 +18,12 @@ subtitle_menu_selects_tracks_or_off_without_seeking_on_hover :: proc(t: ^testing
 	defer close()
 	assert(init(renderer))
 	append(
-		&subtitle_options,
-		Subtitle_Option{2, strings.clone("eng · subrip · English"), true},
-		Subtitle_Option{4, strings.clone("rus · ass · Signs"), true},
-		Subtitle_Option{5, strings.clone("eng · hdmv_pgs_subtitle · not supported"), false},
+		&subtitle_menu.options,
+		Track_Option{2, strings.clone("eng · subrip · English"), true},
+		Track_Option{4, strings.clone("rus · ass · Signs"), true},
+		Track_Option{5, strings.clone("eng · hdmv_pgs_subtitle · not supported"), false},
 	)
-	subtitle_selected = 2
+	subtitle_menu.selected = 2
 	assert(draw_player(renderer, {10, 100, false, false, true}))
 	button := clay.GetElementData(clay.ID("player-subtitles")).boundingBox
 	x, y: f32
@@ -37,30 +37,30 @@ subtitle_menu_selects_tracks_or_off_without_seeking_on_hover :: proc(t: ^testing
 		),
 	)
 	toggle, target := player_pointer(renderer, x, y, false, 100)
-	testing.expect(t, !toggle && target < 0 && !subtitle_menu)
+	testing.expect(t, !toggle && target < 0 && !subtitle_menu.open)
 	toggle, target = player_pointer(renderer, x, y, true, 100, true)
-	testing.expect(t, subtitle_menu && !toggle && target < 0)
-	testing.expect_value(t, subtitle_request, -2)
-	testing.expect(t, subtitle_key(sdl.K_DOWN, false))
-	testing.expect(t, subtitle_key(sdl.K_RETURN, true))
-	testing.expect_value(t, subtitle_request, -2)
-	testing.expect(t, subtitle_key(sdl.K_RETURN, false))
-	testing.expect_value(t, subtitle_request, 4)
-	subtitle_request = -2
-	open_subtitle_menu()
-	subtitle_wheel({integer_y = -10})
-	testing.expect_value(t, subtitle_row, 3)
-	pick_subtitle(3)
+	testing.expect(t, subtitle_menu.open && !toggle && target < 0)
+	testing.expect_value(t, subtitle_menu.request, -2)
+	testing.expect(t, track_key(sdl.K_DOWN, false))
+	testing.expect(t, track_key(sdl.K_RETURN, true))
+	testing.expect_value(t, subtitle_menu.request, -2)
+	testing.expect(t, track_key(sdl.K_RETURN, false))
+	testing.expect_value(t, subtitle_menu.request, 4)
+	subtitle_menu.request = -2
+	open_track_menu(&subtitle_menu)
+	track_wheel({integer_y = -10})
+	testing.expect_value(t, subtitle_menu.row, 3)
+	pick_track(&subtitle_menu, 3)
 	testing.expect(
 		t,
-		subtitle_menu && subtitle_request == -2,
+		subtitle_menu.open && subtitle_menu.request == -2,
 		"unsupported image tracks must stay disabled",
 	)
-	testing.expect(t, subtitle_key(sdl.K_ESCAPE, false))
-	testing.expect(t, !subtitle_menu)
-	open_subtitle_menu()
-	subtitle_wheel({integer_y = 10})
-	testing.expect_value(t, subtitle_row, 0)
+	testing.expect(t, track_key(sdl.K_ESCAPE, false))
+	testing.expect(t, !subtitle_menu.open)
+	open_track_menu(&subtitle_menu)
+	track_wheel({integer_y = 10})
+	testing.expect_value(t, subtitle_menu.row, 0)
 	assert(draw_player(renderer, {10, 100, false, false, true}))
 	row := clay.GetElementData(clay.ID("subtitle-row", 0)).boundingBox
 	assert(
@@ -73,8 +73,8 @@ subtitle_menu_selects_tracks_or_off_without_seeking_on_hover :: proc(t: ^testing
 		),
 	)
 	toggle, target = player_pointer(renderer, x, y, true, 100, true)
-	testing.expect(t, !toggle && target < 0 && !subtitle_menu)
-	testing.expect_value(t, subtitle_request, -1)
+	testing.expect(t, !toggle && target < 0 && !subtitle_menu.open)
+	testing.expect_value(t, subtitle_menu.request, -1)
 	_ = set_pointer(renderer, -1, -1, false)
 }
 

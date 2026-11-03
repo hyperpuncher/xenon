@@ -194,6 +194,19 @@ layout :: proc(renderer: ^sdl.Renderer) {
 					) {art(texture, 42, 42)}
 				}
 			}
+			if clay.UI()({layout = {sizing = {clay.SizingGrow(), clay.SizingFit()}}}) {}
+			id := clay.ID("settings-button")
+			hovered, held := clay.PointerOver(id), pressed(id)
+			if clay.UI(id)(
+			{
+				layout = {
+					sizing = {clay.SizingFixed(64), clay.SizingFixed(64)},
+					padding = clay.PaddingAll(12),
+				},
+				backgroundColor = held ? MUTED : (settings_focused || hovered ? FOCUS : clay.Color{}),
+				cornerRadius = clay.CornerRadiusAll(22),
+			},
+			) {tinted_icon(renderer, "app/icons/settings.svg", TEXT, 40)}
 		}
 		if len(visible) == 0 {
 			if loading {centered_spinner(renderer)} else {label(notice != "" ? notice : "no items in this view", 1, MUTED)}
@@ -399,6 +412,7 @@ draw :: proc(renderer: ^sdl.Renderer) -> bool {
 	clay.BeginLayout()
 	layout(renderer)
 	resume_dialog()
+	settings_dialog(renderer)
 	prefetch_posters(renderer)
 	return render_commands(renderer, clay.EndLayout(0))
 }

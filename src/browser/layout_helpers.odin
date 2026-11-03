@@ -40,6 +40,14 @@ rating :: proc(renderer: ^sdl.Renderer, value: string) {
 }
 
 // Same floating, rotating Lucide indicator as LeanTube.
+// Tint at draw time so one white SVG texture serves every state.
+tinted_icon :: proc(renderer: ^sdl.Renderer, file: string, color: clay.Color, size: f32) {
+	texture := texture_for(renderer, file, 96, 96)
+	if texture !=
+	   nil {_ = sdl.SetTextureColorMod(texture, u8(color[0]), u8(color[1]), u8(color[2]))}
+	art(texture, size, size)
+}
+
 centered_spinner :: proc(renderer: ^sdl.Renderer) {
 	spinner_texture = texture_for(renderer, "app/icons/loader-circle.svg", 96, 96)
 	if clay.UI()(

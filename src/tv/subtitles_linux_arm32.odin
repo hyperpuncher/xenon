@@ -22,19 +22,19 @@ poll_subtitles :: proc() {
 			)
 			if track.kind == .Unsupported {
 				old := label
-				label = strings.concatenate({old, " · not supported"})
+				label = strings.concatenate({old, " · Not supported"})
 				delete(old)
 			}
 			append(
-				&ui.subtitle_options,
-				ui.Subtitle_Option{track.index, label, track.kind != .Unsupported},
+				&ui.subtitle_menu.options,
+				ui.Track_Option{track.index, label, track.kind != .Unsupported},
 			)
 		}
 	}
 	index := session.info.subtitle_stream
 	if index != configured_subtitle {
 		subs.close(&ui.subtitle_overlay)
-		ui.subtitle_selected = index
+		ui.subtitle_menu.selected = index
 		configured_subtitle = index
 		for track in session.info.subtitles {
 			if track.index != index {continue}
@@ -46,7 +46,7 @@ poll_subtitles :: proc() {
 				session.info.height,
 			) {
 				fmt.eprintln("subtitle renderer could not start")
-				ui.subtitle_selected = -1
+				ui.subtitle_menu.selected = -1
 			}
 		}
 		controls_dirty = true

@@ -50,6 +50,7 @@ activate :: proc() {
 }
 
 back :: proc() {
+	if settings_open {finish_settings(); return}
 	if resume.path != "" {cancel_resume(); return}
 	if detail {detail = false; return}
 	if series_index >= 0 {
@@ -69,7 +70,15 @@ handle_key :: proc(key: sdl.Keycode, repeated: bool = false) {
 			   key == sdl.K_AC_BACK ||
 			   key == sdl.K_RETURN ||
 			   key == sdl.K_KP_ENTER) {return}
+	if settings_open {settings_key(key, repeated); return}
 	if resume.path != "" {resume_key(key); return}
+	if key == sdl.K_S || key == sdl.K_COMMA {if !repeated {open_settings()}; return}
+	if settings_focused {
+		if key == sdl.K_RETURN || key == sdl.K_KP_ENTER {open_settings(); return}
+		if key == sdl.K_LEFT {settings_focused, tabs_focused = false, true; return}
+		if key == sdl.K_DOWN {settings_focused = false; return}
+		if key == sdl.K_RIGHT || key == sdl.K_UP {return}
+	}
 	switch key {
 	case sdl.K_ESCAPE, sdl.K_AC_BACK:
 		back()
@@ -86,6 +95,8 @@ handle_key :: proc(key: sdl.Keycode, repeated: bool = false) {
 			index := clamp(season_index() + (key == sdl.K_LEFT ? -1 : 1), 0, len(seasons) - 1)
 			choose_season(seasons[index])
 		} else if tabs_focused {
+			if key == sdl.K_RIGHT &&
+			   tab == .Series {settings_focused, tabs_focused = true, false; return}
 			tab = key == sdl.K_LEFT ? .Movie : .Series
 			selected = 0
 			refresh_items()
@@ -134,6 +145,7 @@ desktop :: proc(root: string, output: string = "") -> bool {
 	defer sdl.DestroyRenderer(renderer)
 	defer close()
 	if !snapshot && !enable_vsync(renderer) {return false}
+	load_settings()
 	if !init(renderer) {return false}
 	if !draw(renderer) {fmt.eprintln(sdl.GetError()); return false}
 	if snapshot {

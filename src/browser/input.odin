@@ -24,6 +24,11 @@ set_pointer :: proc(renderer: ^sdl.Renderer, x, y: f32, down: bool) -> bool {
 	return true
 }
 
+pressed :: proc(id: clay.ElementId) -> bool {
+	state := clay.GetPointerState().state
+	return clay.PointerOver(id) && (state == .Pressed || state == .PressedThisFrame)
+}
+
 wheel_steps :: proc(event: sdl.MouseWheelEvent) -> int {
 	steps := int(event.integer_x)
 	if steps == 0 {steps = -int(event.integer_y)}
@@ -31,6 +36,7 @@ wheel_steps :: proc(event: sdl.MouseWheelEvent) -> int {
 }
 
 library_wheel :: proc(event: sdl.MouseWheelEvent) {
+	if settings_open {settings_row = clamp(settings_row + wheel_steps(event), 0, 12); clay.SetPointerState({-1, -1}, false); return}
 	if resume.path != "" || detail || len(visible) == 0 {return}
 	steps := wheel_steps(event)
 	if steps == 0 {return}
@@ -41,6 +47,8 @@ library_wheel :: proc(event: sdl.MouseWheelEvent) {
 
 library_pointer :: proc(renderer: ^sdl.Renderer, x, y: f32, down, click: bool) {
 	if !set_pointer(renderer, x, y, down) || !click {return}
+	if settings_open {settings_pointer(); return}
+	if clay.PointerOver(clay.ID("settings-button")) {open_settings(); return}
 	if resume.path != "" {
 		for start_over, i in ([]bool{false, true}) {
 			if clay.PointerOver(

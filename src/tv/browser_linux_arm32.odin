@@ -13,7 +13,7 @@ handle_remote :: proc(key: sdl.Keycode, repeated: bool) {
 		if !ui.running {running = false}
 		return
 	}
-	if ui.subtitle_key(key, repeated) {show_controls(); return}
+	if ui.track_key(key, repeated) {show_controls(); return}
 	if back {
 		if library_mode {if stop_player() {ui.notice = ""; library_dirty = true}} else {running = false}
 		return

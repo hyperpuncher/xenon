@@ -230,6 +230,7 @@ run :: proc() -> bool {
 	   !sdl.RenderPresent(renderer) {return false}
 	ui_initialized = true
 	if !ui.init(renderer) {fmt.eprintln(sdl.GetError()); return false}
+	ui.load_settings()
 	worker_event = sdl.RegisterEvents(1)
 	if worker_event ==
 	   0 {fmt.eprintln("cannot register worker event:", sdl.GetError()); return false}
@@ -279,8 +280,8 @@ run :: proc() -> bool {
 					_ = ui.set_pointer(renderer, -1, -1, false)
 					handle_remote(ui.input_key(event.key.raw, event.key.key), event.key.repeat)
 				case .MOUSE_WHEEL:
-					if session != nil && ui.subtitle_menu {
-						ui.subtitle_wheel(event.wheel)
+					if session != nil && (ui.subtitle_menu.open || ui.audio_menu.open) {
+						ui.track_wheel(event.wheel)
 						show_controls()
 					} else if session == nil && library_mode {
 						ui.library_wheel(event.wheel)
@@ -321,9 +322,9 @@ run :: proc() -> bool {
 			start_player(ui.play_start)
 			clear_video_surface(renderer)
 		}
-		if session != nil && ui.subtitle_request != -2 {
-			index := ui.subtitle_request
-			ui.subtitle_request = -2
+		if session != nil && ui.subtitle_menu.request != -2 {
+			index := ui.subtitle_menu.request
+			ui.subtitle_menu.request = -2
 			change_subtitle(index)
 		}
 		if session != nil && running {
@@ -343,7 +344,12 @@ run :: proc() -> bool {
 				if !ok {fmt.eprintln("subtitle texture failed"); return false}
 				controls_dirty = controls_dirty || changed
 			}
-			visible := paused || buffering || ui.subtitle_menu || now < controls_until
+			visible :=
+				paused ||
+				buffering ||
+				ui.subtitle_menu.open ||
+				ui.audio_menu.open ||
+				now < controls_until
 			if controls_dirty ||
 			   visible != controls_visible ||
 			   (visible && now - last_controls_frame >= (buffering ? 33 : 250)) {
