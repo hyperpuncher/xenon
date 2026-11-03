@@ -11,7 +11,7 @@ Image_Request :: struct {
 	width, height: i32,
 }
 MAX_IMAGE_REQUESTS :: 16
-TEXTURE_BUDGET :: 32 * 1024 * 1024
+TEXTURE_BUDGET :: 128 * 1024 * 1024
 Cached_Image :: struct {
 	path:          string,
 	width, height: i32,
@@ -74,9 +74,15 @@ publish_image :: proc(renderer: ^sdl.Renderer, request: Image_Request, surface: 
 trim_images :: proc() {
 	bytes: i64
 	for entry in images {if entry.texture != nil {bytes += i64(entry.texture.w) * i64(entry.texture.h) * 4}}
-	for bytes > TEXTURE_BUDGET || len(images) > 48 {
+	for {
+		over_budget := bytes > TEXTURE_BUDGET || len(images) > 256
 		oldest := -1
-		for entry, i in images {if !entry.used && (oldest < 0 || entry.stamp < images[oldest].stamp) {oldest = i}}
+		for entry, i in images {
+			if entry.used {continue}
+			// Only the displayed backdrop (including its loading fallback) is retained.
+			if entry.width == 1920 && entry.height == 1080 {oldest = i; break}
+			if over_budget && (oldest < 0 || entry.stamp < images[oldest].stamp) {oldest = i}
+		}
 		if oldest < 0 {break}
 		entry := images[oldest]
 		if entry.texture == spinner_texture {spinner_texture = nil}
