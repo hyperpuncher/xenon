@@ -61,3 +61,7 @@ tv-probe:
 
 tv-build:
 	bash scripts/build-tv.sh
+
+# Build and install on the TV without launching the app.
+tv-install device="tv-ssh": tv-build
+	bash -c 'source scripts/tv-env.sh; ares-install -d "$1" build/org.hyperpuncher.xenon_0.1.0_arm.ipk' -- {{quote(device)}}
