@@ -198,6 +198,7 @@ run :: proc() -> bool {
 	) {fmt.eprintln("window role failed"); return false}
 	renderer = sdl.CreateRenderer(window, "opengles2")
 	if renderer == nil {fmt.eprintln(sdl.GetError()); return false}
+	if !ui.enable_vsync(renderer) {return false}
 	window_w, window_h, pixel_w, pixel_h, output_w, output_h: c.int
 	if !sdl.GetWindowSize(window, &window_w, &window_h) ||
 	   !sdl.GetWindowSizeInPixels(window, &pixel_w, &pixel_h) ||

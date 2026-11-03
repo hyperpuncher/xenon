@@ -1,8 +1,24 @@
 package browser
 
 import clay "../../vendor/clay"
+import "core:c"
+import "core:fmt"
 import sdl "vendor:sdl3"
 import ttf "vendor:sdl3/ttf"
+
+enable_vsync :: proc(renderer: ^sdl.Renderer) -> bool {
+	if !sdl.SetRenderVSync(
+		renderer,
+		1,
+	) {fmt.eprintln("cannot enable vsync:", sdl.GetError()); return false}
+	interval: c.int
+	if !sdl.GetRenderVSync(
+		renderer,
+		&interval,
+	) {fmt.eprintln("cannot query vsync:", sdl.GetError()); return false}
+	fmt.printf("renderer=%s vsync_interval=%d\n", string(sdl.GetRendererName(renderer)), interval)
+	return interval == 1
+}
 
 layout_memory: []u8
 play_enabled: bool

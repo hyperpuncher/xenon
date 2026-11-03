@@ -133,6 +133,7 @@ desktop :: proc(root: string, output: string = "") -> bool {
 	if renderer == nil {fmt.eprintln(sdl.GetError()); return false}
 	defer sdl.DestroyRenderer(renderer)
 	defer close()
+	if !snapshot && !enable_vsync(renderer) {return false}
 	if !init(renderer) {return false}
 	if !draw(renderer) {fmt.eprintln(sdl.GetError()); return false}
 	if snapshot {
