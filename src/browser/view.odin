@@ -16,8 +16,9 @@ fonts: [4]^ttf.Font
 text_engine: ^ttf.TextEngine
 
 open_font :: proc(style: int) -> ^ttf.Font {
-	if style == 3 {return ttf.OpenFont("app/fonts/GeistMono-Regular.ttf", f32(FONT_SIZES[style]))}
-	if style != 2 {return ttf.OpenFont("app/fonts/Geist.ttf", f32(FONT_SIZES[style]))}
+	size := f32(FONT_SIZES[style]) * font_scale
+	if style == 3 {return ttf.OpenFont("app/fonts/GeistMono-Regular.ttf", size)}
+	if style != 2 {return ttf.OpenFont("app/fonts/Geist.ttf", size)}
 	properties := sdl.CreateProperties()
 	if properties == 0 {return nil}
 	defer sdl.DestroyProperties(properties)
@@ -27,11 +28,7 @@ open_font :: proc(style: int) -> ^ttf.Font {
 		   ttf.PROP_FONT_CREATE_FILENAME_STRING,
 		   "app/fonts/Geist.ttf",
 	   ) ||
-	   !sdl.SetFloatProperty(
-			   properties,
-			   ttf.PROP_FONT_CREATE_SIZE_FLOAT,
-			   f32(FONT_SIZES[style]),
-		   ) ||
+	   !sdl.SetFloatProperty(properties, ttf.PROP_FONT_CREATE_SIZE_FLOAT, size) ||
 	   !sdl.SetNumberProperty(properties, ttf.PROP_FONT_CREATE_FACE_NUMBER, 6 << 16) {return nil}
 	return ttf.OpenFontWithProperties(properties)
 }
@@ -60,7 +57,7 @@ measure_text :: proc "c" (
 		&width,
 		&height,
 	) {return {}}
-	return {f32(width), f32(height)}
+	return {f32(width) / font_scale, f32(height) / font_scale}
 }
 
 label :: proc(
@@ -110,11 +107,14 @@ quality_badge :: proc(value: string) {
 			upper = max(upper, max_y)
 		}
 	}
-	top := max(0, (38 - (upper - lower)) / 2 - (ttf.GetFontAscent(fonts[0]) - upper))
+	lower = c.int(math.round(f32(lower) / font_scale))
+	upper = c.int(math.round(f32(upper) / font_scale))
+	ascent := c.int(math.round(f32(ttf.GetFontAscent(fonts[0])) / font_scale))
+	top := max(0, (38 - (upper - lower)) / 2 - (ascent - upper))
 	if clay.UI()(
 	{
 		layout = {
-			sizing = {clay.SizingFixed(f32(width + 16)), clay.SizingFixed(38)},
+			sizing = {clay.SizingFixed(f32(width) / font_scale + 16), clay.SizingFixed(38)},
 			padding = {8, 8, u16(top), 0},
 		},
 		backgroundColor = TEXT,
@@ -374,6 +374,7 @@ render_hero :: proc(renderer: ^sdl.Renderer) -> bool {
 }
 
 draw :: proc(renderer: ^sdl.Renderer) -> bool {
+	if !update_text_scale(renderer) {return false}
 	image_tick += 1
 	image_request_count = 0
 	for &entry in images {entry.used = false}
@@ -388,11 +389,14 @@ draw :: proc(renderer: ^sdl.Renderer) -> bool {
 	return render_commands(renderer, clay.EndLayout(0))
 }
 
+// Font scale and Clay measurements must be updated before layout.
 render_commands :: proc(
 	renderer: ^sdl.Renderer,
 	input: clay.ClayArray(clay.RenderCommand),
 ) -> bool {
 	if layout_failed {return false}
+	text_used = 0
+	defer finish_texts()
 	commands := input
 	clips: [dynamic]sdl.Rect
 	defer delete(clips)
@@ -454,21 +458,16 @@ render_commands :: proc(
 			data := cmd.renderData.text
 			font := fonts[data.fontId]
 			clip := clips[len(clips) - 1]
-			display, owned := fit_text(
+			text := retained_text(
 				font,
 				string(data.stringContents.chars[:data.stringContents.length]),
 				max(0, clip.x + clip.w - i32(rect.x)),
 			)
-			defer if owned {delete(display)}
-			if display == "" {continue}
-			text := ttf.CreateText(text_engine, font, raw_data(display), c.size_t(len(display)))
 			if text == nil {return false}
 			color := data.textColor
-			// Keep bitmap glyph edges off half-pixel boundaries.
 			ok :=
 				ttf.SetTextColor(text, u8(color[0]), u8(color[1]), u8(color[2]), u8(color[3])) &&
-				ttf.DrawRendererText(text, math.round(rect.x), math.round(rect.y))
-			ttf.DestroyText(text)
+				draw_text(renderer, text, rect.x, rect.y, clip)
 			if !ok {return false}
 		case .ScissorStart:
 			clip: sdl.Rect
@@ -496,11 +495,19 @@ runtime_label :: proc(value: string) -> string {
 
 // Use leantube's measured-line approach for a three-line description.
 plot_excerpt :: proc(text: string) -> string {
+	if plot_source == text {return plot_display}
+	delete(plot_source); delete(plot_display)
+	plot_source = strings.clone(text)
+	plot_display = strings.clone(make_plot_excerpt(text))
+	return plot_display
+}
+
+make_plot_excerpt :: proc(text: string) -> string {
 	context.allocator = context.temp_allocator
 	value := ttf.CreateText(nil, fonts[1], raw_data(text), c.size_t(len(text)))
 	if value == nil {return ""}
 	defer ttf.DestroyText(value)
-	if !ttf.SetTextWrapWidth(value, 860) {return ""}
+	if !ttf.SetTextWrapWidth(value, c.int(math.round(860 * font_scale))) {return ""}
 	height: c.int
 	if !ttf.GetTextSize(value, nil, &height) {return ""}
 	if height <= ttf.GetFontHeight(fonts[1]) * 3 {return text}
@@ -514,13 +521,14 @@ plot_excerpt :: proc(text: string) -> string {
 fit_text :: proc(
 	font: ^ttf.Font,
 	text: string,
-	width: c.int,
+	logical_width: c.int,
 	continued: bool = false,
 ) -> (
 	string,
 	bool,
 ) {
-	if text == "" || width <= 0 {return "", false}
+	if text == "" || logical_width <= 0 {return "", false}
+	width := c.int(math.floor(f32(logical_width) * font_scale))
 	measured: c.int
 	if !ttf.GetStringSize(
 		font,

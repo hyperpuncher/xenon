@@ -41,7 +41,7 @@ init :: proc(renderer: ^sdl.Renderer) -> bool {
 		{handler = layout_error},
 	)
 	clay.SetMeasureTextFunction(measure_text, nil)
-	return true
+	return update_text_scale(renderer)
 }
 
 close :: proc() {
@@ -50,6 +50,9 @@ close :: proc() {
 	resume_lookup = nil
 	play_start = 0
 	clear_images()
+	clear_texts()
+	font_scale = 1
+	text_presentation = {}
 	if text_engine != nil {ttf.DestroyRendererTextEngine(text_engine); text_engine = nil}
 	for &font in fonts {if font != nil {ttf.CloseFont(font); font = nil}}
 	ttf.Quit()

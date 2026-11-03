@@ -5,6 +5,7 @@ import clay "../../vendor/clay"
 import "../library"
 import "core:c"
 import "core:fmt"
+import "core:math"
 import "core:os"
 import "core:strings"
 import "core:testing"
@@ -22,67 +23,90 @@ runtime_uses_hours_and_minutes :: proc(t: ^testing.T) {
 }
 
 @(test)
-fractional_layout_text_matches_the_pixel_aligned_font_bitmap :: proc(t: ^testing.T) {
-	surface := sdl.CreateSurface(1920, 1080, .RGBA32)
-	assert(surface != nil)
-	defer sdl.DestroySurface(surface)
-	renderer := sdl.CreateSoftwareRenderer(surface)
-	assert(renderer != nil)
-	defer sdl.DestroyRenderer(renderer)
-	assert(init(renderer))
-	defer close()
-	assert(sdl.SetRenderDrawColor(renderer, 0, 0, 0, 255))
-	assert(sdl.RenderClear(renderer))
-	value: string = "Anchorman"
-	commands := [1]clay.RenderCommand {
-		{
-			commandType = .Text,
-			boundingBox = {72.5, 148.5, 860, 99},
-			renderData = {
-				text = {
-					stringContents = {length = i32(len(value)), chars = raw_data(value)},
-					fontId = 2,
-					fontSize = FONT_SIZES[2],
-					textColor = TEXT,
+fractional_layout_text_matches_native_pixels_across_scales_and_letterboxing :: proc(
+	t: ^testing.T,
+) {
+	for size in ([][2]i32{{1920, 1080}, {1280, 720}, {1920, 1200}, {2560, 1600}, {3840, 2160}}) {
+		surface := sdl.CreateSurface(size[0], size[1], .RGBA32)
+		assert(surface != nil)
+		defer sdl.DestroySurface(surface)
+		renderer := sdl.CreateSoftwareRenderer(surface)
+		assert(renderer != nil)
+		defer sdl.DestroyRenderer(renderer)
+		assert(init(renderer))
+		defer close()
+		scale := min(f32(size[0]) / 1920, f32(size[1]) / 1080)
+		offset := [2]f32{(f32(size[0]) - 1920 * scale) / 2, (f32(size[1]) - 1080 * scale) / 2}
+		reference_font := ttf.CopyFont(fonts[2])
+		assert(reference_font != nil)
+		defer ttf.CloseFont(reference_font)
+		assert(ttf.SetFontSize(reference_font, 76 * scale))
+		// Reuse the draw slot with changed content, including a shorter replacement.
+		for value in ([]string{"Anchorman", "Another title", "A"}) {
+			assert(sdl.SetRenderLogicalPresentation(renderer, 1920, 1080, .LETTERBOX))
+			assert(sdl.SetRenderClipRect(renderer, nil))
+			assert(sdl.SetRenderDrawColor(renderer, 0, 0, 0, 255))
+			assert(sdl.RenderClear(renderer))
+			owned := strings.clone(value)
+			commands := [1]clay.RenderCommand {
+				{
+					commandType = .Text,
+					boundingBox = {72.5, 148.5, 860, 99},
+					renderData = {
+						text = {
+							stringContents = {length = i32(len(owned)), chars = raw_data(owned)},
+							fontId = 2,
+							fontSize = FONT_SIZES[2],
+							textColor = TEXT,
+						},
+					},
 				},
-			},
-		},
-	}
-	assert(
-		render_commands(
-			renderer,
-			{capacity = 1, length = 1, internalArray = raw_data(commands[:])},
-		),
-	)
-	actual := make([]u8, int(surface.pitch * surface.h))
-	copy(actual, (cast([^]u8)surface.pixels)[:len(actual)])
-	defer delete(actual)
+			}
+			assert(
+				render_commands(
+					renderer,
+					{capacity = 1, length = 1, internalArray = raw_data(commands[:])},
+				),
+			)
+			delete(owned)
+			actual := make([]u8, int(surface.pitch * surface.h))
+			copy(actual, (cast([^]u8)surface.pixels)[:len(actual)])
+			defer delete(actual)
 
-	// Render the bitmap independently of the glyph atlas at the nearest pixel.
-	reference := ttf.RenderText_Blended(
-		fonts[2],
-		raw_data(value),
-		c.size_t(len(value)),
-		{236, 236, 236, 255},
-	)
-	assert(reference != nil)
-	defer sdl.DestroySurface(reference)
-	texture := sdl.CreateTextureFromSurface(renderer, reference)
-	assert(texture != nil)
-	defer sdl.DestroyTexture(texture)
-	assert(sdl.RenderClear(renderer))
-	dest := sdl.FRect{73, 149, f32(reference.w), f32(reference.h)}
-	assert(sdl.RenderTexture(renderer, texture, nil, &dest))
-	assert(sdl.RenderPresent(renderer))
-	expected := (cast([^]u8)surface.pixels)[:int(surface.pitch * surface.h)]
-	matches := true
-	// The software geometry and blit paths can round a color by one level.
-	for value, i in actual {if abs(int(value) - int(expected[i])) > 1 {matches = false; break}}
-	testing.expect(
-		t,
-		matches,
-		"text at fractional layout positions must match the pixel-aligned font bitmap",
-	)
+			// Independently draw the font bitmap in physical output pixels.
+			reference := ttf.RenderText_Blended(
+				reference_font,
+				raw_data(value),
+				c.size_t(len(value)),
+				{236, 236, 236, 255},
+			)
+			assert(reference != nil)
+			defer sdl.DestroySurface(reference)
+			texture := sdl.CreateTextureFromSurface(renderer, reference)
+			assert(texture != nil)
+			defer sdl.DestroyTexture(texture)
+			assert(sdl.SetRenderLogicalPresentation(renderer, 0, 0, .DISABLED))
+			assert(sdl.SetRenderClipRect(renderer, nil))
+			assert(sdl.RenderClear(renderer))
+			dest := sdl.FRect {
+				math.round(offset[0] + 72.5 * scale),
+				math.round(offset[1] + 148.5 * scale),
+				f32(reference.w),
+				f32(reference.h),
+			}
+			assert(sdl.RenderTexture(renderer, texture, nil, &dest))
+			assert(sdl.RenderPresent(renderer))
+			expected := (cast([^]u8)surface.pixels)[:int(surface.pitch * surface.h)]
+			matches := true
+			// Software geometry and blits can differ by one color level.
+			for channel, i in actual {if abs(int(channel) - int(expected[i])) > 1 {matches = false; break}}
+			testing.expect(
+				t,
+				matches,
+				fmt.tprintf("text must match native pixels at %dx%d: %s", size[0], size[1], value),
+			)
+		}
+	}
 }
 
 @(test)

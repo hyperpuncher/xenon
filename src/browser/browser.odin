@@ -120,7 +120,7 @@ desktop :: proc(root: string, output: string = "") -> bool {
 			"xenon · library preview",
 			1280,
 			720,
-			{.RESIZABLE},
+			{.RESIZABLE, .HIGH_PIXEL_DENSITY},
 			&window,
 			&renderer,
 		) {

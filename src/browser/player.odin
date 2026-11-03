@@ -86,6 +86,7 @@ player_pointer :: proc(
 
 draw_player :: proc(renderer: ^sdl.Renderer, view: Player_View) -> bool {
 	defer free_all(context.temp_allocator)
+	if !update_text_scale(renderer) {return false}
 	if view.visible && fonts[3] == nil {
 		fonts[3] = open_font(3)
 		if fonts[3] == nil {return false}
