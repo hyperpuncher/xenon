@@ -50,6 +50,7 @@ load_artwork :: proc(worker: ^thread.Thread) {
 		sync.mutex_lock(&artwork.mutex)
 		if artwork.error == "" {artwork.error = err} else {delete(err)}
 		sync.mutex_unlock(&artwork.mutex)
+		wake_ui()
 		return
 	}
 	defer nfs.nfs_destroy_context(client)
@@ -91,6 +92,9 @@ load_artwork :: proc(worker: ^thread.Thread) {
 
 		sync.mutex_lock(&artwork.mutex)
 		slot.surface, slot.ready = surface, true
+		sync.mutex_unlock(&artwork.mutex)
+		wake_ui()
+		sync.mutex_lock(&artwork.mutex)
 	}
 	sync.mutex_unlock(&artwork.mutex)
 }

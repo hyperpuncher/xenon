@@ -30,6 +30,14 @@ pending: enum {
 }
 pending_position: f64
 library_frame_ms: u64
+worker_event: u32
+
+// Results remain in their owned slots. The event only interrupts the UI wait.
+wake_ui :: proc() {
+	event: sdl.Event
+	event.type = sdl.EventType(worker_event)
+	if !sdl.PushEvent(&event) {fmt.eprintln("worker wake failed:", sdl.GetError())}
+}
 
 number :: proc(value: json.Value) -> f64 {
 	#partial switch v in value {case json.Float:
@@ -222,6 +230,9 @@ run :: proc() -> bool {
 	   !sdl.RenderPresent(renderer) {return false}
 	ui_initialized = true
 	if !ui.init(renderer) {fmt.eprintln(sdl.GetError()); return false}
+	worker_event = sdl.RegisterEvents(1)
+	if worker_event ==
+	   0 {fmt.eprintln("cannot register worker event:", sdl.GetError()); return false}
 	start_progress()
 	if library_mode {
 		start_library()
@@ -229,6 +240,7 @@ run :: proc() -> bool {
 	}
 	last_state, last_animation_frame, last_controls_frame, last_progress_save: u64
 	begun := sdl.GetTicks()
+	state_dirty := true
 	for running && !window_closing && window_visible && sync.atomic_load(&interrupted) == 0 {
 		poll_services()
 		if library_mode {poll_library(renderer)}
@@ -245,9 +257,20 @@ run :: proc() -> bool {
 			set_paused(false)
 		case .None:
 		}
+		ui_dirty := session == nil ? library_dirty : controls_dirty
+		state_dirty = state_dirty || pending != .None || ui_dirty
 		pending = .None
+		// Luna and Wayland still need service polling; no extra service thread.
+		wait_now := sdl.GetTicks()
+		wait_ms: i32 = 100
+		if session != nil && (!paused || !bound || seek_pending) {wait_ms = 10}
+		if session == nil &&
+		   ui.loading {wait_ms = min(wait_ms, i32(max(i64(0), 33 - i64(wait_now - last_animation_frame))))}
+		if state_dirty {wait_ms = min(wait_ms, i32(max(i64(0), 250 - i64(wait_now - last_state))))}
+		if ui_dirty {wait_ms = 0}
 		event: sdl.Event
-		if sdl.WaitEventTimeout(&event, 10) {
+		if sdl.WaitEventTimeout(&event, wait_ms) {
+			state_dirty = true
 			for {
 				#partial switch event.type {
 				case .QUIT:
@@ -341,6 +364,7 @@ run :: proc() -> bool {
 			if !ui.draw(renderer) {fmt.eprintln(sdl.GetError()); return false}
 			library_frame_ms = sdl.GetTicks() - frame_started
 			if !ui.loading {fmt.eprintln("library frame ms:", library_frame_ms)}
+			state_dirty = true
 			submit_artwork()
 			last_animation_frame = sdl.GetTicks()
 			library_dirty = false
@@ -349,7 +373,9 @@ run :: proc() -> bool {
 			save_playback_progress()
 			last_progress_save = sdl.GetTicks()
 		}
-		if sdl.GetTicks() - last_state >= 250 {write_state(); last_state = sdl.GetTicks()}
+		if (state_dirty || session != nil) && sdl.GetTicks() - last_state >= 250 {
+			write_state(); last_state = sdl.GetTicks(); state_dirty = false
+		}
 		if test_seconds > 0 && f64(sdl.GetTicks() - begun) / 1000 >= test_seconds {running = false}
 	}
 	if play_error != "" {fmt.eprintln(play_error)}

@@ -79,6 +79,9 @@ load_library :: proc(_: ^thread.Thread) {
 	   nil {library_load.catalog = index_library(strings.trim_right(library_config.media_root, "/"), false)}
 	sync.mutex_lock(&library_load.mutex)
 	library_load.ready = true
+	sync.mutex_unlock(&library_load.mutex)
+	wake_ui()
+	sync.mutex_lock(&library_load.mutex)
 	if library_load.client == nil {sync.mutex_unlock(&library_load.mutex); return}
 	for !sync.atomic_load(&library_load.cancelled) {
 		for !sync.atomic_load(&library_load.cancelled) &&
@@ -94,6 +97,9 @@ load_library :: proc(_: ^thread.Thread) {
 		sync.mutex_lock(&library_load.mutex)
 		library_load.episodes = episodes
 		library_load.episodes_ready = true
+		sync.mutex_unlock(&library_load.mutex)
+		wake_ui()
+		sync.mutex_lock(&library_load.mutex)
 	}
 	sync.mutex_unlock(&library_load.mutex)
 }
