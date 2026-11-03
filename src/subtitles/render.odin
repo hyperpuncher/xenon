@@ -16,7 +16,7 @@ Kerning: yes
 YCbCr Matrix: None
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,Rubik Medium,15.2,&H0000CCFF,&H0000CCFF,&H66000000,&H66000000,0,0,0,0,100,100,0,0,1,0,0.6,2,%d,%d,%d,-1
+Style: Default,Rubik Medium,18,&H0000CCFF,&H0000CCFF,&H66000000,&H66000000,0,0,0,0,100,100,0,0,1,0,0.6,2,%d,%d,%d,-1
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 `
@@ -62,7 +62,7 @@ open :: proc(r: ^Renderer, header: []u8, plain: bool, width, height: i32) -> boo
 		style := Style {
 			name          = "Default",
 			font          = "Rubik Medium",
-			size          = 15.2,
+			size          = 18,
 			primary       = 0xffcc0000,
 			secondary     = 0xffcc0000,
 			outline_color = 0x66,
