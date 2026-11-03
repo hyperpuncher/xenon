@@ -23,6 +23,25 @@ runtime_uses_hours_and_minutes :: proc(t: ^testing.T) {
 }
 
 @(test)
+bundled_geist_digits_share_one_advance :: proc(t: ^testing.T) {
+	assert(ttf.Init())
+	defer ttf.Quit()
+	font := ttf.OpenFont("app/fonts/Geist.ttf", f32(FONT_SIZES[1]))
+	assert(font != nil)
+	defer ttf.CloseFont(font)
+	advance: c.int
+	for digit in '0' ..= '9' {
+		width: c.int
+		if !testing.expect(
+			t,
+			ttf.GetGlyphMetrics(font, u32(digit), nil, nil, nil, nil, &width),
+		) {continue}
+		if digit == '0' {advance = width}
+		testing.expect_value(t, width, advance)
+	}
+}
+
+@(test)
 fractional_layout_text_matches_native_pixels_across_scales_and_letterboxing :: proc(
 	t: ^testing.T,
 ) {

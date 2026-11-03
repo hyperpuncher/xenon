@@ -4,7 +4,7 @@
 - read relevant upstream documentation and examples in full before changes.
 - keep metadata and artwork on the existing server. do not add metadata scraping.
 - do not add video or audio re-encoding or subtitle burn-in.
-- use Geist in the browser. reserve Geist Mono for player numbers.
+- use Geist with frozen tabular digits in the browser and player.
 - keep the app heading and footer out of the library interface.
 - use Lucide film and tv icons for library tabs.
 - use neutral interface colors and a partly transparent selected-tab background. keep artwork colors unchanged.

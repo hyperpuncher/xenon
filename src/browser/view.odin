@@ -11,13 +11,12 @@ import "core:strings"
 import sdl "vendor:sdl3"
 import ttf "vendor:sdl3/ttf"
 
-FONT_SIZES := [4]u16{26, 32, 76, 32}
-fonts: [4]^ttf.Font
+FONT_SIZES := [3]u16{26, 32, 76}
+fonts: [3]^ttf.Font
 text_engine: ^ttf.TextEngine
 
 open_font :: proc(style: int) -> ^ttf.Font {
 	size := f32(FONT_SIZES[style]) * font_scale
-	if style == 3 {return ttf.OpenFont("app/fonts/GeistMono-Regular.ttf", size)}
 	if style != 2 {return ttf.OpenFont("app/fonts/Geist.ttf", size)}
 	properties := sdl.CreateProperties()
 	if properties == 0 {return nil}

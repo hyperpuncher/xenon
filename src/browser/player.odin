@@ -87,10 +87,6 @@ player_pointer :: proc(
 draw_player :: proc(renderer: ^sdl.Renderer, view: Player_View) -> bool {
 	defer free_all(context.temp_allocator)
 	if !update_text_scale(renderer) {return false}
-	if view.visible && fonts[3] == nil {
-		fonts[3] = open_font(3)
-		if fonts[3] == nil {return false}
-	}
 	if !sdl.SetRenderDrawBlendMode(renderer, sdl.BLENDMODE_BLEND) ||
 	   !sdl.SetRenderDrawColor(renderer, 0, 0, 0, 0) ||
 	   !sdl.RenderClear(renderer) {return false}
@@ -116,7 +112,7 @@ draw_player :: proc(renderer: ^sdl.Renderer, view: Player_View) -> bool {
 					offset = {-100, 64},
 				},
 			},
-			) {label(clock_label(), 3, TEXT, .None)}
+			) {label(clock_label(), 1, TEXT, .None)}
 			if clay.UI(clay.ID("player-controls"))(
 			{
 				layout = {
@@ -143,7 +139,7 @@ draw_player :: proc(renderer: ^sdl.Renderer, view: Player_View) -> bool {
 					cornerRadius = clay.CornerRadiusAll(28),
 				},
 				) {art(icon, 40, 40)}
-				label(time_label(view.position), 3, TEXT, .None)
+				label(time_label(view.position), 1, TEXT, .None)
 				if clay.UI(clay.ID("player-seek"))(
 				{
 					layout = {
@@ -184,7 +180,7 @@ draw_player :: proc(renderer: ^sdl.Renderer, view: Player_View) -> bool {
 						}
 					}
 				}
-				label(time_label(view.duration > 0 ? view.duration : -1), 3, MUTED, .None)
+				label(time_label(view.duration > 0 ? view.duration : -1), 1, MUTED, .None)
 				if len(subtitle_options) > 0 {
 					if clay.UI(clay.ID("player-subtitles"))(
 					{
