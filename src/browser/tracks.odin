@@ -9,16 +9,17 @@ Track_Option :: struct {
 	supported: bool,
 }
 Track_Menu :: struct {
-	options:                     [dynamic]Track_Option, // owns labels
-	selected, request:           i32,
-	row:                         int,
-	open, off:                   bool,
-	panel_id, row_id, button_id: string,
+	options:                            [dynamic]Track_Option, // owns labels
+	selected, request:                  i32,
+	row:                                int,
+	open, off:                          bool,
+	title, panel_id, row_id, button_id: string,
 }
 subtitle_menu := Track_Menu {
 	selected  = -1,
 	request   = -2,
 	off       = true,
+	title     = "Subtitles",
 	panel_id  = "subtitle-menu",
 	row_id    = "subtitle-row",
 	button_id = "player-subtitles",
@@ -26,9 +27,19 @@ subtitle_menu := Track_Menu {
 audio_menu := Track_Menu {
 	selected  = -1,
 	request   = -2,
+	title     = "Audio",
 	panel_id  = "audio-menu",
 	row_id    = "audio-row",
 	button_id = "player-audio",
+}
+
+TRACK_ROWS :: 5
+
+track_first :: proc(menu: ^Track_Menu) -> int {return max(0, menu.row - TRACK_ROWS / 2)}
+
+track_selected :: proc(menu: ^Track_Menu, row: int) -> bool {
+	if menu.off && row == 0 {return menu.selected < 0}
+	return menu.options[row - int(menu.off)].stream == menu.selected
 }
 
 clear_track_menu :: proc(menu: ^Track_Menu) {
@@ -86,8 +97,8 @@ track_pointer :: proc(click: bool) -> bool {
 	for menu in ([]^Track_Menu{&audio_menu, &subtitle_menu}) {
 		if menu.open {
 			if click {
-				start := max(0, menu.row - 1)
-				for row in start ..< min(start + 3, len(menu.options) + int(menu.off)) {
+				start := track_first(menu)
+				for row in start ..< min(start + TRACK_ROWS, len(menu.options) + int(menu.off)) {
 					if clay.PointerOver(
 						clay.ID(menu.row_id, u32(row)),
 					) {pick_track(menu, row); break}
@@ -113,16 +124,19 @@ track_wheel :: proc(event: sdl.MouseWheelEvent) {
 	}
 }
 
-track_layout :: proc() {
+track_layout :: proc(renderer: ^sdl.Renderer) {
 	for menu in ([]^Track_Menu{&audio_menu, &subtitle_menu}) {
 		if !menu.open {continue}
 		if clay.UI(clay.ID(menu.panel_id))(
 		{
 			layout = {
-				sizing = {clay.SizingFixed(1000), clay.SizingFit()},
-				childGap = 8,
+				sizing = {clay.SizingFit({min = 360, max = 900}), clay.SizingFit()},
+				padding = clay.PaddingAll(10),
+				childGap = 2,
 				layoutDirection = .TopToBottom,
 			},
+			backgroundColor = SURFACE,
+			cornerRadius = clay.CornerRadiusAll(20),
 			floating = {
 				attachTo = .Root,
 				attachment = {element = .RightBottom, parent = .RightBottom},
@@ -131,8 +145,17 @@ track_layout :: proc() {
 			},
 		},
 		) {
-			start := max(0, menu.row - 1)
-			for row in start ..< min(start + 3, len(menu.options) + int(menu.off)) {
+			if clay.UI()(
+			{
+				layout = {
+					sizing = {clay.SizingGrow(), clay.SizingFixed(38)},
+					padding = {14, 14, 0, 0},
+					childAlignment = {y = .Center},
+				},
+			},
+			) {label(menu.title, 0, MUTED, .None)}
+			start := track_first(menu)
+			for row in start ..< min(start + TRACK_ROWS, len(menu.options) + int(menu.off)) {
 				text, enabled := "Off", true
 				if !(menu.off && row == 0) {
 					option := menu.options[row - int(menu.off)]
@@ -142,15 +165,25 @@ track_layout :: proc() {
 				if clay.UI(clay.ID(menu.row_id, u32(row)))(
 				{
 					layout = {
-						sizing = {clay.SizingGrow(), clay.SizingFixed(48)},
-						padding = {16, 16, 0, 0},
+						sizing = {clay.SizingGrow(), clay.SizingFixed(52)},
+						padding = {14, 14, 0, 0},
+						childGap = 12,
 						childAlignment = {y = .Center},
 					},
 					backgroundColor = enabled && (row == menu.row || hovered) ? FOCUS : clay.Color{},
 					cornerRadius = clay.CornerRadiusAll(12),
 					clip = {horizontal = true},
 				},
-				) {label(text, 0, enabled ? TEXT : MUTED, .None)}
+				) {
+					if clay.UI()(
+					{layout = {sizing = {clay.SizingGrow(), clay.SizingFit()}}},
+					) {label(text, 0, enabled ? TEXT : MUTED, .None)}
+					if track_selected(menu, row) {
+						tinted_icon(renderer, "app/icons/check.svg", TEXT, 24)
+					} else if clay.UI()(
+					{layout = {sizing = {clay.SizingFixed(24), clay.SizingFixed(24)}}},
+					) {}
+				}
 			}
 		}
 	}

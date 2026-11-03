@@ -13,13 +13,15 @@ configured_subtitle: i32 = -2
 poll_subtitles :: proc() {
 	if configured_subtitle == -2 {
 		for track in session.info.subtitles {
+			code, owned := language_code(track.language)
 			label := fmt.aprintf(
 				"%s · %s%s%s",
-				track.language == "" ? "und" : track.language,
+				code,
 				track.codec,
 				track.title == "" ? "" : " · ",
 				track.title,
 			)
+			if owned {delete(code)}
 			if track.kind == .Unsupported {
 				old := label
 				label = strings.concatenate({old, " · Not supported"})

@@ -7,6 +7,40 @@ import "core:testing"
 import sdl "vendor:sdl3"
 
 @(test)
+track_menu_width_fits_content_and_stops_at_max :: proc(t: ^testing.T) {
+	surface := sdl.CreateSurface(1280, 800, .RGBA32)
+	assert(surface != nil)
+	defer sdl.DestroySurface(surface)
+	renderer := sdl.CreateSoftwareRenderer(surface)
+	assert(renderer != nil)
+	defer sdl.DestroyRenderer(renderer)
+	assert(init(renderer))
+	defer close()
+	append(&audio_menu.options, Track_Option{1, strings.clone("ENG · AAC · 2 ch"), true})
+	audio_menu.selected = 1
+	open_track_menu(&audio_menu)
+	assert(draw_player(renderer, {10, 100, false, false, true}))
+	short := clay.GetElementData(clay.ID("audio-menu")).boundingBox.width
+	clear_track_menu(&audio_menu)
+	append(
+		&audio_menu.options,
+		Track_Option {
+			1,
+			strings.clone(
+				"ENG · AC-3 · 6 ch · Original · A long track title that must clip at the menu limit instead of widening the panel",
+			),
+			true,
+		},
+	)
+	audio_menu.selected = 1
+	open_track_menu(&audio_menu)
+	assert(draw_player(renderer, {10, 100, false, false, true}))
+	long := clay.GetElementData(clay.ID("audio-menu")).boundingBox.width
+	testing.expect(t, short < long)
+	testing.expect_value(t, long, 900)
+}
+
+@(test)
 audio_menu_selects_supported_tracks_without_an_off_row_or_hover_activation :: proc(t: ^testing.T) {
 	surface := sdl.CreateSurface(1280, 800, .RGBA32)
 	assert(surface != nil)

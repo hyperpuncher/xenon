@@ -210,6 +210,6 @@ draw_player :: proc(renderer: ^sdl.Renderer, view: Player_View) -> bool {
 			}
 		}
 	}
-	if view.visible {track_layout()}
+	if view.visible {track_layout(renderer)}
 	return render_commands(renderer, clay.EndLayout(0))
 }

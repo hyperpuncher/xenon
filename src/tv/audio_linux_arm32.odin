@@ -2,14 +2,23 @@ package main
 
 import ui "../browser"
 import "core:fmt"
+import "core:strings"
+
+language_code :: proc(tag: string) -> (code: string, owned: bool) {
+	if tag == "" {return "UND", false}
+	upper, err := strings.to_upper(tag)
+	if err != nil {return "UND", false}
+	return upper, true
+}
 
 // Call with the session mutex held. Labels own copies, not reader metadata.
 poll_audio :: proc() {
 	if len(ui.audio_menu.options) > 0 {return}
 	for track in session.info.audio_tracks {
+		code, owned := language_code(track.language)
 		label := fmt.aprintf(
 			"%s · %s · %d ch%s%s%s%s",
-			track.language == "" ? "und" : track.language,
+			code,
 			track.codec,
 			track.channels,
 			track.original ? " · Original" : (track.default ? " · File default" : ""),
@@ -17,6 +26,7 @@ poll_audio :: proc() {
 			track.title,
 			track.supported ? "" : " · Not supported",
 		)
+		if owned {delete(code)}
 		append(&ui.audio_menu.options, ui.Track_Option{track.index, label, track.supported})
 	}
 	ui.audio_menu.selected = session.info.audio_stream
