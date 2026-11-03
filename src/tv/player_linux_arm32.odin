@@ -42,6 +42,7 @@ position, requested_start, duration: f64
 controls_until: u64
 controls_dirty, controls_visible: bool
 paused, bound, sent_eos, seek_pending: bool
+temporarily_playing: bool
 seek_started_at, seek_due_at: u64
 last_play, progress_at: u64
 play_error: string
@@ -88,6 +89,7 @@ close_decoder :: proc() -> bool {
 
 stop_player :: proc() -> bool {
 	ui.clear_subtitles()
+	ui.clear_track_menu(&ui.audio_menu)
 	configured_subtitle = -2
 	save_playback_progress()
 	delete(watch_source); watch_source = ""; watch_position = -1
@@ -95,7 +97,7 @@ stop_player :: proc() -> bool {
 	ok := close_decoder()
 	p.close(session); session = nil
 	controls_visible, controls_dirty = false, false
-	seek_pending = false
+	seek_pending, temporarily_playing = false, false
 	seek_due_at, seek_started_at = 0, 0
 	duration = 0
 	return ok
@@ -106,10 +108,11 @@ show_controls :: proc() {
 	controls_dirty = true
 }
 
-start_player :: proc(start: f64) {
+start_player :: proc(start: f64, subtitle: i32 = -2) {
 	ui.cancel_resume()
 	if !stop_player() {return}
 	show_controls()
+	temporarily_playing = paused
 	play_error = ""
 	position, requested_start, duration = start, start, 0
 	status = {
@@ -119,7 +122,7 @@ start_player :: proc(start: f64) {
 	seek_started_at = 0
 	last_play = 0
 	progress_at = sdl.GetTicks()
-	session = p.open(source, start, audio_stream)
+	session = p.open(source, start, audio_stream, ui.preferences, subtitle)
 	if session != nil {watch_source = strings.clone(source)}
 	if session == nil {
 		play_error = "reader could not start"
@@ -237,8 +240,23 @@ poll_player :: proc() {
 	   0 {play_error = "native decoder rejected the stream"; running = false; return}
 	sync.mutex_lock(&session.mutex)
 	defer sync.mutex_unlock(&session.mutex)
-	if session.error !=
-	   0 {play_error = string(p.reader_error(session.error)); fmt.eprintln("reader error:", session.error, "stage:", session.reader.stage); if session.reader.nfs != nil {fmt.eprintln("NFS:", string(nfs.nfs_get_error(session.reader.nfs)))}; running = false; return}
+	if session.error != 0 {
+		if session.error == p.UNSUPPORTED_AUDIO || session.error == p.NO_ORIGINAL_AUDIO {
+			fresh := len(ui.audio_menu.options) == 0
+			poll_audio()
+			for option in ui.audio_menu.options {
+				if !option.supported {continue}
+				if fresh {ui.open_track_menu(&ui.audio_menu); show_controls()}
+				return // Wait for an explicit audio choice; never replace an original with a dub.
+			}
+		}
+		play_error = string(p.reader_error(session.error))
+		fmt.eprintln("reader error:", session.error, "stage:", session.reader.stage)
+		if session.reader.nfs !=
+		   nil {fmt.eprintln("NFS:", string(nfs.nfs_get_error(session.reader.nfs)))}
+		running = false
+		return
+	}
 	now := sdl.GetTicks()
 	if paused && bound && !seek_pending {progress_at = now}
 	if now - progress_at > 45000 {play_error = "playback timed out"; running = false; return}
@@ -290,6 +308,7 @@ poll_player :: proc() {
 		   0 {play_error = "display bind failed"; running = false; return}
 		bound = true
 	}
+	poll_audio()
 	poll_subtitles()
 	if !feed_track(1) ||
 	   !feed_track(0) {play_error = "decoder packet feed failed"; running = false; return}
@@ -303,6 +322,11 @@ poll_player :: proc() {
 			)
 			seek_started_at = 0
 		}
+		if temporarily_playing {
+			// A fresh decoder needs one presented frame before restoring pause.
+			if paused {_ = pause(api)}
+			temporarily_playing = false
+		}
 		watch_position = f64(frame) / 1e9
 		next := max(position, watch_position)
 		if next > position {progress_at = sdl.GetTicks()}
@@ -310,7 +334,7 @@ poll_player :: proc() {
 		session.position = position
 	}
 	sync.cond_signal(&session.changed)
-	if !paused &&
+	if (!paused || temporarily_playing) &&
 	   bound &&
 	   sync.atomic_load(&status.playing) == 0 &&
 	   sdl.GetTicks() - last_play > 250 {

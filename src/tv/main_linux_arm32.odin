@@ -322,6 +322,11 @@ run :: proc() -> bool {
 			start_player(ui.play_start)
 			clear_video_surface(renderer)
 		}
+		if session != nil && ui.audio_menu.request != -2 {
+			index := ui.audio_menu.request
+			ui.audio_menu.request = -2
+			change_audio(index)
+		}
 		if session != nil && ui.subtitle_menu.request != -2 {
 			index := ui.subtitle_menu.request
 			ui.subtitle_menu.request = -2
@@ -337,6 +342,7 @@ run :: proc() -> bool {
 			now := sdl.GetTicks()
 			buffering :=
 				seek_pending ||
+				temporarily_playing ||
 				sync.atomic_load(&status.loaded) == 0 ||
 				(!paused && (sync.atomic_load(&status.frame_ns) < 0 || now - progress_at >= 1500))
 			if sync.atomic_load(&status.frame_ns) >= 0 {
