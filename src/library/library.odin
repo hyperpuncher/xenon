@@ -67,9 +67,9 @@ read_document :: proc(doc: ^xml.Document) -> (item: Item, ok: bool) {
 	item.plot = field(doc, "plot")
 	item.year = field(doc, "year")
 	if item.year == "" {
-		premiered := field(doc, "premiered")
-		if len(premiered) >= 4 {item.year = strings.clone(premiered[:4])}
-		delete(premiered)
+		date := field(doc, item.kind == .Episode ? "aired" : "premiered")
+		if len(date) >= 4 {item.year = strings.clone(date[:4])}
+		delete(date)
 	}
 	item.rating = field(doc, "rating")
 	if ratings, have_ratings := xml.find_child_by_ident(doc, 0, "ratings"); have_ratings {

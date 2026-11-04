@@ -44,12 +44,13 @@ imdb_is_preferred_over_the_default_and_legacy_ratings :: proc(t: ^testing.T) {
 @(test)
 episode_numbers_and_series_year_come_from_nfo :: proc(t: ^testing.T) {
 	item, ok := parse_nfo(
-		`<episodedetails><title>Episode</title><season>10</season><episode>2</episode></episodedetails>`,
+		`<episodedetails><title>Episode</title><season>10</season><episode>2</episode><aired>2022-11-17</aired></episodedetails>`,
 	)
 	defer destroy_item(item)
 	testing.expect(t, ok)
 	testing.expect_value(t, item.season, 10)
 	testing.expect_value(t, item.episode, 2)
+	testing.expect_value(t, item.year, "2022")
 	series, series_ok := parse_nfo(
 		`<tvshow><title>Series</title><premiered>2022-11-17</premiered></tvshow>`,
 	)

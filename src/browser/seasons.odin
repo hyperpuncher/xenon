@@ -4,6 +4,7 @@ import clay "../../vendor/clay"
 import "../library"
 import "core:fmt"
 import "core:slice"
+import "core:strconv"
 
 seasons: [dynamic]int
 season: int = -1
@@ -40,6 +41,19 @@ count_label :: proc() -> string {
 	if series_index >=
 	   0 {return fmt.tprintf("%d %s", len(visible), len(visible) == 1 ? "episode" : "episodes")}
 	return fmt.tprintf("%d titles", len(visible))
+}
+
+// The selected season's first known air year, not the selected episode's year.
+season_year :: proc() -> (year: string) {
+	first := 0
+	for index in visible {
+		candidate := catalog.items[index].year
+		value, ok := strconv.parse_int(candidate)
+		if len(candidate) == 4 && ok && value > 0 && (first == 0 || value < first) {
+			year, first = candidate, value
+		}
+	}
+	return
 }
 
 season_tabs :: proc() {

@@ -249,7 +249,8 @@ layout :: proc(renderer: ^sdl.Renderer) {
 				},
 				) {
 					first := true
-					for value, i in ([]string{item.quality, item.hdr != "" ? "HDR" : "", rating_label(item), item.year, runtime_label(item.runtime)}) {
+					year := series_index >= 0 ? season_year() : item.year
+					for value, i in ([]string{item.quality, item.hdr != "" ? "HDR" : "", rating_label(item), year, runtime_label(item.runtime)}) {
 						if value == "" {continue}
 						if !first {label("•", 0, MUTED)}
 						first = false

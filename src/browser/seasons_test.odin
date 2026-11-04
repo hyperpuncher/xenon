@@ -32,6 +32,7 @@ series_show_seasons_and_ok_plays_the_selected_episode :: proc(t: ^testing.T) {
 		{
 			kind = .Episode,
 			title = "First",
+			year = "2019",
 			directory = "/tv/Show/Season 1",
 			season = 1,
 			episode = 1,
@@ -41,7 +42,19 @@ series_show_seasons_and_ok_plays_the_selected_episode :: proc(t: ^testing.T) {
 		&catalog.items,
 		{
 			kind = .Episode,
+			title = "Next year",
+			year = "2020",
+			directory = "/tv/Show/Season 1",
+			season = 1,
+			episode = 2,
+		},
+	)
+	append(
+		&catalog.items,
+		{
+			kind = .Episode,
 			title = "Second",
+			year = "2021",
 			directory = "/tv/Show/Season 2",
 			media_path = "/tv/Show/Season 2/Ep.mkv",
 			season = 2,
@@ -53,11 +66,18 @@ series_show_seasons_and_ok_plays_the_selected_episode :: proc(t: ^testing.T) {
 	handle_key(sdl.K_RETURN)
 	testing.expect_value(t, len(seasons), 3)
 	testing.expect_value(t, season, 1)
-	testing.expect_value(t, len(visible), 1)
-	testing.expect_value(t, count_label(), "1 episode")
+	testing.expect_value(t, len(visible), 2)
+	testing.expect_value(t, count_label(), "2 episodes")
+	testing.expect_value(t, season_year(), "2019")
+	handle_key(sdl.K_RIGHT)
+	testing.expect_value(t, catalog.items[visible[selected]].year, "2020")
+	testing.expect_value(t, season_year(), "2019")
 	handle_key(sdl.K_UP)
 	handle_key(sdl.K_RIGHT)
 	testing.expect_value(t, season, 2)
+	testing.expect_value(t, season_year(), "2021")
+	catalog.items[visible[0]].year = ""
+	testing.expect_value(t, season_year(), "")
 	handle_key(sdl.K_RETURN)
 	testing.expect(t, !season_focused && play_request == "")
 	handle_key(sdl.K_RETURN)
