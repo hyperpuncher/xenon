@@ -1,8 +1,10 @@
 #+test
+#+feature dynamic-literals
 package library
 
 import "core:fmt"
 import "core:os"
+import "core:path/filepath"
 import "core:testing"
 
 Batch_Test :: struct {
@@ -12,30 +14,38 @@ Batch_Test :: struct {
 }
 
 @(test)
-initial_scan_skips_episodes_and_prefetches_before_reading :: proc(t: ^testing.T) {
+scan_hides_empty_shows_without_reading_episode_metadata_at_startup :: proc(t: ^testing.T) {
 	root, err := os.make_directory_temp("/tmp", "xenon-lazy-*", context.allocator)
 	if !testing.expect(t, err == nil) {return}
 	defer delete(root)
 	defer os.remove_all(root)
-	for dir in ([]string{"movies/Film", "tv/Show/Season 1"}) {
-		path := fmt.aprintf("%s/%s", root, dir)
-		_ = os.make_directory_all(path); delete(path)
+	files := map[string]string {
+		"movies/Film/Film.nfo"             = `<movie><title>Film</title></movie>`,
+		"movies/Film/Film.mkv"             = "",
+		"tv/Show/tvshow.nfo"               = `<tvshow><title>Show</title></tvshow>`,
+		"tv/Show/Season 1/Ep.nfo"          = `<episodedetails><title>Episode</title><season>1</season><episode>2</episode></episodedetails>`,
+		"tv/Show/Season 1/Ep.mkv"          = "",
+		"tv/Direct/tvshow.nfo"             = `<tvshow><title>Direct</title></tvshow>`,
+		"tv/Direct/Ep.nfo"                 = `<episodedetails><title>Direct episode</title></episodedetails>`,
+		"tv/Direct/Ep.mp4"                 = "",
+		"tv/Nested/tvshow.nfo"             = `<tvshow><title>Nested</title></tvshow>`,
+		"tv/Nested/Season 1/Disc 1/Ep.nfo" = `<episodedetails><title>Nested episode</title></episodedetails>`,
+		"tv/Nested/Season 1/Disc 1/Ep.mkv" = "",
+		"tv/Empty/tvshow.nfo"              = `<tvshow><title>Empty</title></tvshow>`,
+		"tv/Empty/Season 1/poster.jpg"     = "",
+		"tv/Missing/tvshow.nfo"            = `<tvshow><title>Missing media</title></tvshow>`,
+		"tv/Missing/Season 1/Ep.nfo"       = `<episodedetails><title>Missing episode</title></episodedetails>`,
+		"tv/Orphan/tvshow.nfo"             = `<tvshow><title>Missing metadata</title></tvshow>`,
+		"tv/Orphan/Season 1/Ep.mkv"        = "",
 	}
-	names := [5]string {
-		"movies/Film/Film.nfo",
-		"movies/Film/Film.mkv",
-		"tv/Show/tvshow.nfo",
-		"tv/Show/Season 1/Ep.nfo",
-		"tv/Show/Season 1/Ep.mkv",
+	defer delete(files)
+	for name, value in files {
+		path := fmt.aprintf("%s/%s", root, name)
+		mkdir_error := os.make_directory_all(filepath.dir(path))
+		assert(mkdir_error == nil || mkdir_error == .Exist)
+		assert(os.write_entire_file(path, value) == nil)
+		delete(path)
 	}
-	values := [5]string {
-		`<movie><title>Film</title></movie>`,
-		"",
-		`<tvshow><title>Show</title></tvshow>`,
-		`<episodedetails><title>Episode</title><season>1</season><episode>2</episode></episodedetails>`,
-		"",
-	}
-	for name, i in names {path := fmt.aprintf("%s/%s", root, name); assert(os.write_entire_file(path, values[i]) == nil); delete(path)}
 	state := Batch_Test {
 		t = t,
 	}
@@ -54,8 +64,8 @@ initial_scan_skips_episodes_and_prefetches_before_reading :: proc(t: ^testing.T)
 	}
 	catalog := scan(root, source, include_episodes = false)
 	defer destroy(&catalog)
-	testing.expect_value(t, state.count, 2)
-	testing.expect_value(t, len(catalog.items), 2)
+	testing.expect_value(t, state.count, 4)
+	testing.expect_value(t, len(catalog.items), 4)
 	testing.expect_value(t, len(catalog.issues), 0)
 	path := fmt.aprintf("%s/tv/Show", root)
 	defer delete(path)
@@ -66,4 +76,17 @@ initial_scan_skips_episodes_and_prefetches_before_reading :: proc(t: ^testing.T)
 	testing.expect_value(t, len(episodes.items), 1)
 	testing.expect_value(t, len(episodes.issues), 0)
 	testing.expect_value(t, episodes.items[0].episode, 2)
+
+	full := scan(root)
+	defer destroy(&full)
+	testing.expect_value(t, len(full.items), 7)
+	series_count: int
+	for series in full.items {
+		if series.kind != .Series {continue}
+		series_count += 1
+		found := false
+		for episode in full.items {if belongs_to(episode, series) {found = true; break}}
+		testing.expect(t, found, series.title)
+	}
+	testing.expect_value(t, series_count, 3)
 }

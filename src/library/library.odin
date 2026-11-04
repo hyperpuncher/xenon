@@ -151,9 +151,9 @@ element_text :: proc(doc: ^xml.Document, id: xml.Element_ID) -> string {
 }
 
 belongs_to :: proc(episode, series: Item) -> bool {
+	if episode.kind != .Episode || series.kind != .Series {return false}
+	if episode.directory == series.directory {return true}
 	return(
-		episode.kind == .Episode &&
-		series.kind == .Series &&
 		strings.has_prefix(episode.directory, series.directory) &&
 		len(episode.directory) > len(series.directory) &&
 		episode.directory[len(series.directory)] == '/' \

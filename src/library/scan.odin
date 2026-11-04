@@ -11,9 +11,10 @@ NFO_File :: struct {
 	directory: int,
 }
 Scan_Directory :: struct {
-	path:    string,
-	entries: [dynamic]Entry,
-	movies:  bool,
+	path:         string,
+	entries:      [dynamic]Entry,
+	movies:       bool,
+	has_episodes: bool,
 }
 
 // Discover once, batch reads if the source supports it, then parse local bytes.
@@ -63,7 +64,9 @@ scan_paths :: proc(
 		for entry in directory.entries {
 			if entry.directory ||
 			   filepath.ext(entry.name) != ".nfo" ||
-			   (episodes_only && entry.name == "tvshow.nfo") {continue}
+			   (episodes_only && entry.name == "tvshow.nfo") ||
+			   (!include_episodes && !directory.movies && entry.name != "tvshow.nfo") ||
+			   (entry.name == "tvshow.nfo" && !directory.has_episodes) {continue}
 			append(
 				&files,
 				NFO_File{fmt.aprintf("%s/%s", directory.path, entry.name), entry.size, index},
@@ -84,17 +87,10 @@ scan_paths :: proc(
 		item.nfo_path, item.directory = strings.clone(file.path), strings.clone(directory.path)
 		stem := strings.trim_suffix(filepath.base(file.path), ".nfo")
 		if item.kind != .Series {
-			for ext in ([]string{".mkv", ".mp4", ".m2ts", ".avi", ".m4v", ".ts"}) {
-				name := strings.concatenate({stem, ext})
-				if contains(
-					directory.entries[:],
-					name,
-				) {item.media_path = fmt.aprintf("%s/%s", directory.path, name)}
-				delete(name)
-				if item.media_path != "" {break}
-			}
-			if item.media_path ==
+			name := media_file(directory.entries[:], stem)
+			if name ==
 			   "" {append(&result.issues, fmt.aprintf("no matching media: %s", file.path)); destroy_item(item); continue}
+			item.media_path = fmt.aprintf("%s/%s", directory.path, name)
 		}
 		poster :=
 			item.kind == .Episode ? strings.concatenate({stem, "-thumb.jpg"}) : strings.clone("poster.jpg")
@@ -124,15 +120,53 @@ discover :: proc(
 	path: string,
 	movies, episodes: bool,
 	depth: int,
+) -> (
+	has_episodes: bool,
 ) {
 	entries, ok := source.list(source.data, path)
 	if !ok {append(&result.issues, fmt.aprintf("cannot read %s", path)); return}
-	append(directories, Scan_Directory{strings.clone(path), entries, movies})
-	if !movies && !episodes && depth >= 1 {return}
+	index := len(directories^)
+	append(
+		directories,
+		Scan_Directory{path = strings.clone(path), entries = entries, movies = movies},
+	)
+	if !movies {
+		for entry in entries {
+			if entry.directory ||
+			   entry.name == "tvshow.nfo" ||
+			   filepath.ext(entry.name) != ".nfo" {continue}
+			if media_file(entries[:], strings.trim_suffix(entry.name, ".nfo")) !=
+			   "" {has_episodes = true; break}
+		}
+	}
 	for entry in entries {
+		// Lazy scans only need one NFO/media pair per show, not episode metadata.
+		if !movies && !episodes && depth >= 1 && has_episodes {break}
 		if !entry.directory || strings.has_prefix(entry.name, ".") {continue}
 		child := fmt.aprintf("%s/%s", path, entry.name)
-		discover(result, directories, source, child, movies, episodes, depth + 1)
+		if discover(
+			result,
+			directories,
+			source,
+			child,
+			movies,
+			episodes,
+			depth + 1,
+		) {has_episodes = true}
 		delete(child)
 	}
+	directories[index].has_episodes = has_episodes
+	return
+}
+
+// Return the directory entry, so availability checks and media lookup agree.
+media_file :: proc(entries: []Entry, stem: string) -> string {
+	for ext in ([]string{".mkv", ".mp4", ".m2ts", ".avi", ".m4v", ".ts"}) {
+		for entry in entries {
+			if !entry.directory &&
+			   strings.has_suffix(entry.name, ext) &&
+			   strings.trim_suffix(entry.name, ext) == stem {return entry.name}
+		}
+	}
+	return ""
 }
