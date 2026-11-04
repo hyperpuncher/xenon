@@ -42,6 +42,52 @@ bundled_geist_digits_share_one_advance :: proc(t: ^testing.T) {
 }
 
 @(test)
+poster_borders_stay_even_when_artwork_aspect_ratios_differ :: proc(t: ^testing.T) {
+	defer {delete(catalog.items); catalog = {}; selected = 0}
+	append(&catalog.items, library.Item{kind = .Movie, poster_path = "/border-test.jpg"})
+	refresh_items()
+	surface := sdl.CreateSurface(1920, 1080, .RGBA32)
+	assert(surface != nil)
+	defer sdl.DestroySurface(surface)
+	renderer := sdl.CreateSoftwareRenderer(surface)
+	assert(renderer != nil)
+	defer sdl.DestroyRenderer(renderer)
+	assert(init(renderer))
+	defer close()
+	for size in ([][2]i32{{450, 675}, {680, 1000}, {600, 1000}}) {
+		clear_images()
+		poster := sdl.CreateSurface(size[0], size[1], .RGBA32)
+		assert(poster != nil)
+		assert(sdl.ClearSurface(poster, 1, 0, 0, 1))
+		publish_image(renderer, {"/border-test.jpg", 450, 675}, poster)
+		sdl.DestroySurface(poster)
+		assert(draw(renderer))
+		box := clay.GetElementData(clay.ID("card", 0)).boundingBox
+		white: [2]int
+		for vertical in 0 ..< 2 {
+			length := vertical == 0 ? box.width : box.height
+			for step in 0 ..< int(length) {
+				x := box.x + (vertical == 0 ? f32(step) : box.width / 2)
+				y := box.y + (vertical == 0 ? box.height / 2 : f32(step))
+				green: u8
+				assert(sdl.ReadSurfacePixel(surface, i32(x), i32(y), nil, &green, nil, nil))
+				if green > 200 {white[vertical] += 1}
+			}
+		}
+		testing.expect(
+			t,
+			white[0] > 0 && white[1] > 0,
+			"the selected poster must have a visible border",
+		)
+		testing.expect(
+			t,
+			abs(white[0] - white[1]) <= 1,
+			"horizontal and vertical border thickness must match",
+		)
+	}
+}
+
+@(test)
 fractional_layout_text_matches_native_pixels_across_scales_and_letterboxing :: proc(
 	t: ^testing.T,
 ) {
