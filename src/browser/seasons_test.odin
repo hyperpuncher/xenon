@@ -1,6 +1,7 @@
 #+test
 package browser
 
+import clay "../../vendor/clay"
 import "core:testing"
 import sdl "vendor:sdl3"
 
@@ -62,6 +63,35 @@ series_show_seasons_and_ok_plays_the_selected_episode :: proc(t: ^testing.T) {
 	handle_key(sdl.K_RETURN)
 	testing.expect_value(t, play_request, "/tv/Show/Season 2/Ep.mkv")
 	testing.expect(t, !detail)
+
+	surface := sdl.CreateSurface(1280, 800, .RGBA32)
+	assert(surface != nil)
+	defer sdl.DestroySurface(surface)
+	renderer := sdl.CreateSoftwareRenderer(surface)
+	assert(renderer != nil)
+	defer sdl.DestroyRenderer(renderer)
+	assert(init(renderer))
+	defer close()
+	assert(draw(renderer))
+	thumbnail := clay.GetElementData(clay.ID("card-art", 0)).boundingBox
+	caption := clay.GetElementData(clay.ID("episode-caption", 0)).boundingBox
+	testing.expect(t, caption.y >= thumbnail.y + thumbnail.height)
+	testing.expect(t, caption.height > 0 && caption.y + caption.height <= 1080)
+	x, y: f32
+	assert(
+		sdl.RenderCoordinatesToWindow(
+			renderer,
+			caption.x + caption.width / 2,
+			caption.y + caption.height / 2,
+			&x,
+			&y,
+		),
+	)
+	play_request = ""
+	library_pointer(renderer, x, y, false, false)
+	testing.expect_value(t, play_request, "")
+	library_pointer(renderer, x, y, true, true)
+	testing.expect_value(t, play_request, "/tv/Show/Season 2/Ep.mkv")
 	back()
 	testing.expect_value(t, series_index, -1)
 	testing.expect_value(t, selected, 0)

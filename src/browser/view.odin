@@ -257,8 +257,6 @@ layout :: proc(renderer: ^sdl.Renderer) {
 						   2 {quality_badge(value)} else if i == 2 {rating(renderer, value)} else {label(value, 0, MUTED, .None)}
 					}
 				}
-				if item.kind ==
-				   .Episode {label(fmt.tprintf("S%02d E%02d · %s", item.season, item.episode, item.title), 0, MUTED)}
 				if clay.UI()(
 				{
 					layout = {sizing = {clay.SizingGrow(), clay.SizingFixed(156)}},
@@ -285,17 +283,15 @@ layout :: proc(renderer: ^sdl.Renderer) {
 			if series_index >= 0 {
 				season_tabs()
 				label(count_label(), 0, MUTED)
-			} else {
-				label(tab == .Movie ? "movies" : "series", 1)
-				label(count_label(), 1, MUTED)
-			}
+			} else {label(count_label(), 1, MUTED)}
 		}
 		card_w, card_h := card_size()
-		if clay.UI()({layout = {sizing = {clay.SizingGrow(), clay.SizingFixed(card_h + 18)}}}) {
+		rail_h := card_h + 18 + (series_index >= 0 ? 80 : 0)
+		if clay.UI()({layout = {sizing = {clay.SizingGrow(), clay.SizingFixed(rail_h)}}}) {
 			if clay.UI(clay.ID("rail"))(
 			{
 				layout = {
-					sizing = {clay.SizingFixed(1920), clay.SizingFixed(card_h + 18)},
+					sizing = {clay.SizingFixed(1920), clay.SizingFixed(rail_h)},
 					padding = {72, 0, 0, 0},
 					childGap = 20,
 				},
@@ -312,31 +308,62 @@ layout :: proc(renderer: ^sdl.Renderer) {
 					if clay.UI(clay.ID("card", u32(i)))(
 					{
 						layout = {
-							sizing = {clay.SizingFixed(card_w), clay.SizingFixed(card_h)},
-							padding = clay.PaddingAll(6),
+							sizing = {clay.SizingFixed(card_w), clay.SizingFit()},
+							layoutDirection = .TopToBottom,
+							childGap = 8,
 						},
-						backgroundColor = i == selected && !tabs_focused && !season_focused ? TEXT : (clay.PointerOver(clay.ID("card", u32(i))) ? MUTED : clay.Color{}),
-						cornerRadius = clay.CornerRadiusAll(22),
 					},
 					) {
-						texture := rail_poster(renderer, i)
-						art(texture, card_w - 12, card_h - 12, 16)
-						if texture == nil {
-							if clay.UI()(
-							{
-								layout = {
-									sizing = {
-										clay.SizingFixed(card_w - 32),
-										clay.SizingFixed(card_h - 32),
+						if clay.UI(clay.ID("card-art", u32(i)))(
+						{
+							layout = {
+								sizing = {clay.SizingFixed(card_w), clay.SizingFixed(card_h)},
+								padding = clay.PaddingAll(6),
+							},
+							backgroundColor = i == selected && !tabs_focused && !season_focused ? TEXT : (clay.PointerOver(clay.ID("card", u32(i))) ? MUTED : clay.Color{}),
+							cornerRadius = clay.CornerRadiusAll(22),
+						},
+						) {
+							texture := rail_poster(renderer, i)
+							art(texture, card_w - 12, card_h - 12, 16)
+							if texture == nil && series_index < 0 {
+								if clay.UI()(
+								{
+									layout = {
+										sizing = {
+											clay.SizingFixed(card_w - 32),
+											clay.SizingFixed(card_h - 32),
+										},
+									},
+									floating = {
+										attachTo = .Parent,
+										offset = {16, 16},
+										pointerCaptureMode = .Passthrough,
 									},
 								},
-								floating = {
-									attachTo = .Parent,
-									offset = {16, 16},
-									pointerCaptureMode = .Passthrough,
+								) {label(catalog.items[visible[i]].title, 0)}
+							}
+						}
+						if series_index >= 0 {
+							episode := catalog.items[visible[i]]
+							if clay.UI(clay.ID("episode-caption", u32(i)))(
+							{
+								layout = {
+									sizing = {clay.SizingGrow(), clay.SizingFixed(72)},
+									padding = {6, 6, 0, 0},
+									layoutDirection = .TopToBottom,
 								},
+								clip = {horizontal = true},
 							},
-							) {label(catalog.items[visible[i]].title, 0)}
+							) {
+								label(
+									fmt.tprintf("S%02d E%02d", episode.season, episode.episode),
+									0,
+									MUTED,
+									.None,
+								)
+								label(episode.title, 0, i == selected ? TEXT : MUTED, .None)
+							}
 						}
 					}
 				}
