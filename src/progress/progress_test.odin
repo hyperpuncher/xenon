@@ -41,6 +41,48 @@ positions_round_trip_and_finished_items_are_removed :: proc(t: ^testing.T) {
 }
 
 @(test)
+completed_playback_keeps_history_across_restart_without_a_resume_prompt :: proc(t: ^testing.T) {
+	root, err := os.make_directory_temp("/tmp", "xenon-history-*", context.allocator)
+	assert(err == nil)
+	defer delete(root)
+	defer os.remove_all(root)
+	path := fmt.aprintf("%s/resume.json", root)
+	defer delete(path)
+	store: Store
+	defer destroy(&store)
+	movie := "nfs://server/media/movie.mkv?version=4.2"
+	episode := "nfs://server/media/tv/show/Season%201/episode.mkv?version=4.2"
+	record(&store, movie, 10, played_at = 100)
+	record(&store, episode, 20, played_at = 200)
+	record(&store, "nfs://server/media/tv/show2/episode.mkv?version=4.2", 30, played_at = 900)
+	record(&store, "nfs://other/media/tv/show/episode.mkv", 30, played_at = 800)
+	record(&store, episode, 80, finished = true, played_at = 300)
+	record(&store, movie, 0)
+	assert(save(&store, path))
+	loaded, ok := load(path)
+	defer destroy(&loaded)
+	assert(ok)
+	testing.expect_value(t, get(&loaded, episode), 0)
+	testing.expect_value(t, get(&loaded, movie), 0)
+	testing.expect_value(t, last_played(&loaded, movie), 100)
+	testing.expect_value(
+		t,
+		last_played(&loaded, "nfs://server/media/tv/show/", descendants = true),
+		300,
+	)
+	testing.expect_value(t, last_played(&loaded, "never played"), 0)
+	// A paused save must not change the history or cause another write.
+	record(&loaded, episode, 0)
+	testing.expect(t, !loaded.dirty)
+	// Old files have no history timestamp. Loading must not invent one.
+	assert(os.write_entire_file(path, `[{"source":"legacy","position":42}]`) == nil)
+	legacy, legacy_ok := load(path)
+	defer destroy(&legacy)
+	testing.expect(t, legacy_ok && get(&legacy, "legacy") == 42)
+	testing.expect_value(t, last_played(&legacy, "legacy"), 0)
+}
+
+@(test)
 invalid_positions_do_not_replace_saved_progress :: proc(t: ^testing.T) {
 	store: Store
 	defer destroy(&store)

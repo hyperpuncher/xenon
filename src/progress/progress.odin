@@ -7,8 +7,9 @@ import "core:os"
 import "core:strings"
 
 Entry :: struct {
-	source:   string,
-	position: f64,
+	source:      string,
+	position:    f64,
+	last_played: i64,
 }
 Store :: struct {
 	entries: [dynamic]Entry,
@@ -20,23 +21,41 @@ get :: proc(store: ^Store, source: string) -> f64 {
 	return 0
 }
 
-record :: proc(store: ^Store, source: string, position: f64, finished: bool = false) {
+last_played :: proc(store: ^Store, source: string, descendants: bool = false) -> (latest: i64) {
+	for entry in store.entries {
+		if entry.source == source || (descendants && strings.has_prefix(entry.source, source)) {
+			latest = max(latest, entry.last_played)
+		}
+	}
+	return
+}
+
+record :: proc(
+	store: ^Store,
+	source: string,
+	position: f64,
+	finished: bool = false,
+	played_at: i64 = 0,
+) {
 	if source == "" ||
+	   played_at < 0 ||
 	   (!finished && (position < 0 || math.is_nan(position) || math.is_inf(position))) {return}
+	position := finished ? 0 : position
 	for &entry, i in store.entries {
 		if entry.source != source {continue}
-		if finished || position == 0 {
+		latest := max(entry.last_played, played_at)
+		if entry.position == position && entry.last_played == latest {return}
+		if position == 0 && latest == 0 {
 			delete(entry.source)
 			unordered_remove(&store.entries, i)
 		} else {
-			if entry.position == position {return}
-			entry.position = position
+			entry.position, entry.last_played = position, latest
 		}
 		store.dirty = true
 		return
 	}
-	if !finished && position > 0 {
-		append(&store.entries, Entry{strings.clone(source), position})
+	if position > 0 || played_at > 0 {
+		append(&store.entries, Entry{strings.clone(source), position, played_at})
 		store.dirty = true
 	}
 }
@@ -51,7 +70,7 @@ load :: proc(path: string) -> (store: Store, ok: bool) {
 		delete(entries)
 	}
 	if json.unmarshal(data, &entries, .JSON) != nil {return {}, false}
-	for entry in entries {record(&store, entry.source, entry.position)}
+	for entry in entries {record(&store, entry.source, entry.position, played_at = entry.last_played)}
 	store.dirty = false
 	return store, true
 }

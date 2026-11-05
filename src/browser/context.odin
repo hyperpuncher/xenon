@@ -49,7 +49,7 @@ close :: proc() {
 	clear_subtitles()
 	clear_track_menu(&audio_menu)
 	cancel_resume()
-	resume_lookup = nil
+	resume_lookup, played_lookup = nil, nil
 	play_start = 0
 	clear_images()
 	clear_texts()

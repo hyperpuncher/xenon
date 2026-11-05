@@ -1,6 +1,7 @@
 package browser
 
 import clay "../../vendor/clay"
+import "../library"
 import "core:fmt"
 import sdl "vendor:sdl3"
 
@@ -11,6 +12,7 @@ Resume :: struct {
 }
 resume: Resume
 resume_lookup: proc(path: string) -> f64
+played_lookup: proc(item: library.Item) -> i64
 play_start: f64
 
 request_play :: proc() {
