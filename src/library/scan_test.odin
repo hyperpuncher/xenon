@@ -51,10 +51,16 @@ scan_hides_empty_shows_without_reading_episode_metadata_at_startup :: proc(t: ^t
 	}
 	source := Source {
 		data = &state,
-		list = list_local,
+		list = proc(data: rawptr, path: string) -> (entries: [dynamic]Entry, ok: bool) {
+			entries, ok = list_local(data, path)
+			// Check source-version propagation without depending on filesystem timestamps.
+			for &entry in entries {entry.modified_ns = 123456789}
+			return
+		},
 		prefetch = proc(data: rawptr, files: []NFO_File) {
 			state := cast(^Batch_Test)data
 			state.prefetched, state.count = true, len(files)
+			for file in files {testing.expect_value(state.t, file.modified_ns, i64(123456789))}
 		},
 		read = proc(data: rawptr, path: string, size: u64) -> ([]u8, bool) {
 			state := cast(^Batch_Test)data
