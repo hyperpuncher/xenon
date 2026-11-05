@@ -47,11 +47,14 @@ seek_started_at, seek_due_at: u64
 last_play, progress_at: u64
 play_error: string
 
-native_event :: proc "c" (kind: c.int, value: i64, _: cstring, _: rawptr) {
+native_event :: proc "c" (kind: c.int, value: i64, text: cstring, _: rawptr) {
 	context = runtime.default_context()
 	// Seek can emit callbacks for the segment being discarded.
 	if (kind == 0 || kind == 0x1c) && sync.atomic_load(&status.resetting) != 0 {return}
 	switch kind {
+	case 0x4:
+		// Video info from the pipeline, including what it decoded from the bitstream.
+		queue_video_info(text)
 	case 0:
 		sync.atomic_store(&status.frame_ns, value); sync.atomic_add(&status.updates, 1)
 	case 0x12, 0x13:
@@ -166,19 +169,7 @@ open_decoder :: proc(info: p.Info) -> bool {
 	api = create(nil)
 	if api == nil {return false}
 	id := string(getMediaID(api))
-	hdr := ""
-	if info.transfer == 16 {hdr = ",\"hdrType\":\"HDR10\""}
-	if info.transfer == 18 {hdr = ",\"hdrType\":\"HLG\""}
-	metadata := fmt.aprintf(
-		`{{"context":"%s","content":"movie","video":{{"width":%d,"height":%d,"frameRate":%.6f,"scanType":"VIDEO_PROGRESSIVE","path":"network"%s}}}}`,
-		id,
-		info.width,
-		info.height,
-		f64(info.fps_num) / f64(info.fps_den),
-		hdr,
-	)
-	defer delete(metadata)
-	if !attach_display(APP_ID, id, metadata, 10, true) {return false}
+	if !attach_display(APP_ID, id, 10, true) {return false}
 	notifyForeground(api)
 	fmt.printf(
 		"decoder video=%s audio=%s size=%dx%d transfer=%d channels=%d audio_stream=%d language=%s\n",

@@ -34,7 +34,12 @@ foreign acb {
 
 acb_id: c.long = -1
 display_ready: i32
-pending_video_data: cstring
+display_started: bool
+// The pipeline reports what it decoded, including the HDR type and the colour
+// volume. The container does not carry those values, so the display control
+// takes the pipeline report instead of a guess assembled by the reader.
+pending_video: cstring
+pending_mutex: sync.Mutex
 
 display_event :: proc "c" (id, task, event, app_state, play_state: c.long, reply: cstring) {
 	context = runtime.default_context()
@@ -53,18 +58,24 @@ display_event :: proc "c" (id, task, event, app_state, play_state: c.long, reply
 	}
 }
 
-update_display :: proc(video_data: string) {
-	delete(pending_video_data)
-	pending_video_data = strings.clone_to_cstring(video_data)
+queue_video_info :: proc(video_data: cstring) {
+	if video_data == nil {return}
+	sync.mutex_lock(&pending_mutex)
+	defer sync.mutex_unlock(&pending_mutex)
+	delete(pending_video)
+	pending_video = strings.clone_to_cstring(string(video_data))
 }
 
 attach_display :: proc(
 	app_id: cstring,
-	media_id, video_data: string,
+	media_id: string,
 	player_type: c.int = 0,
 	defer_loaded: bool = false,
 ) -> bool {
-	update_display(video_data)
+	sync.mutex_lock(&pending_mutex)
+	delete(pending_video); pending_video = nil
+	sync.mutex_unlock(&pending_mutex)
+	display_started = false
 	acb_id = AcbAPI_create()
 	fmt.eprintln("display control created id:", acb_id)
 	if acb_id < 0 || !AcbAPI_initialize(acb_id, player_type, app_id, display_event) {
@@ -84,17 +95,27 @@ attach_display :: proc(
 
 poll_display :: proc() {
 	// ACB signals readiness on its worker. Run its API only on the main thread.
-	if pending_video_data == nil || acb_id < 0 || sync.atomic_load(&display_ready) == 0 {return}
+	if acb_id < 0 || sync.atomic_load(&display_ready) == 0 {return}
+	sync.mutex_lock(&pending_mutex)
+	video := pending_video
+	pending_video = nil
+	sync.mutex_unlock(&pending_mutex)
+	if video == nil {return}
 	task: c.long
-	metadata := AcbAPI_setMediaVideoData(acb_id, pending_video_data, &task)
+	metadata := AcbAPI_setMediaVideoData(acb_id, video, &task)
 	fmt.eprintf("display metadata accepted=%d task=%d\n", metadata, task)
-	delete(pending_video_data); pending_video_data = nil
+	delete(video)
+	if display_started {return}
 	playing := AcbAPI_setState(acb_id, .Foreground, .Playing, &task)
 	fmt.eprintf("display playing accepted=%d task=%d\n", playing, task)
+	display_started = true
 }
 
 release_display :: proc() {
-	delete(pending_video_data); pending_video_data = nil
+	sync.mutex_lock(&pending_mutex)
+	delete(pending_video); pending_video = nil
+	sync.mutex_unlock(&pending_mutex)
+	display_started = false
 	if acb_id >= 0 {
 		task: c.long
 		AcbAPI_setState(acb_id, .Background, .Unloaded, &task)
