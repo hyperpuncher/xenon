@@ -8,11 +8,14 @@ import "core:strings"
 NFS_Dir :: struct {}
 // Prefix only. Entries belong to libnfs and must not be allocated by Odin.
 NFS_Dirent :: struct {
-	next:       ^NFS_Dirent,
-	name:       cstring,
-	inode:      u64,
-	type, mode: u32,
-	size:       u64,
+	next:         ^NFS_Dirent,
+	name:         cstring,
+	inode:        u64,
+	type, mode:   u32,
+	size:         u64,
+	atime, mtime: struct {
+		sec, usec: c.long,
+	},
 }
 foreign import libnfs "system:nfs"
 foreign libnfs {

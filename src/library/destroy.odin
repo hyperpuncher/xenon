@@ -10,5 +10,7 @@ destroy :: proc(catalog: ^Catalog) {
 	for issue in catalog.issues {delete(issue)}
 	delete(catalog.items)
 	delete(catalog.issues)
+	for path in catalog.artwork {delete(path)}
+	delete(catalog.artwork)
 	catalog^ = {}
 }

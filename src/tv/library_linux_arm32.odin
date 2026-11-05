@@ -1,6 +1,7 @@
 package main
 
 import ui "../browser"
+import "../cache"
 import "../library"
 import "../nfs"
 import "core:encoding/json"
@@ -20,7 +21,8 @@ Library_Load :: struct {
 	changed:                           sync.Cond,
 	ready, cancelled:                  bool,
 	client:                            ^nfs.NFS_Context,
-	catalog:                           library.Catalog,
+	catalog, warm:                     library.Catalog,
+	using_snapshot, refresh_ok:        bool,
 	error:                             string,
 	nfos:                              []nfs.Read_Request,
 	pending_series, episode_directory: string,
@@ -29,6 +31,7 @@ Library_Load :: struct {
 }
 library_config: Library_Config
 library_load: Library_Load
+library_cache: cache.Store
 library_mode, library_dirty: bool
 loaded_series: [dynamic]string // Borrowed catalog directory names, not a second catalog.
 
@@ -42,6 +45,26 @@ start_library :: proc() {
 	   !strings.has_prefix(library_config.export_url, "nfs://") ||
 	   !strings.has_prefix(library_config.media_root, "/") {
 		ui.loading = false; ui.notice = "invalid library settings"; return
+	}
+	if directory := sdl.GetPrefPath("hyperpuncher", "xenon"); directory != nil {
+		path := strings.concatenate({string(cstring(directory)), "cache-v1"})
+		if !cache.init(
+			&library_cache,
+			path,
+			library_config.export_url,
+		) {fmt.eprintln("library disk cache unavailable:", path)}
+		delete(path)
+		sdl.free(rawptr(directory))
+	}
+	library_load.warm, library_load.using_snapshot = library.read_snapshot(
+		&library_cache,
+		library_config.media_root,
+	)
+	if library_load.using_snapshot {
+		ui.replace_catalog(library_load.warm)
+		ui.loading = false
+		fmt.printf("library snapshot at_ms=%d items=%d\n", sdl.GetTicks(), len(ui.catalog.items))
+		if !start_artwork() {ui.notice = "cannot start artwork readers"}
 	}
 	library_load.worker = thread.create(load_library)
 	if library_load.worker ==
@@ -67,16 +90,28 @@ index_library :: proc(directory: string, episodes: bool) -> library.Catalog {
 		len(catalog.issues),
 		episodes,
 	)
+	for issue in catalog.issues {fmt.eprintln(issue)}
 	for request in library_load.nfos {delete(request.data)}
 	delete(library_load.nfos); library_load.nfos = nil
 	return catalog
 }
 
 load_library :: proc(_: ^thread.Thread) {
-	library_load.client, library_load.error = nfs.connect(library_config.export_url)
+	client, err := nfs.connect(library_config.export_url)
+	sync.mutex_lock(&library_load.mutex)
+	library_load.client, library_load.error = client, err
+	sync.mutex_unlock(&library_load.mutex)
 	defer if library_load.client != nil {nfs.nfs_destroy_context(library_load.client)}
-	if library_load.client !=
-	   nil {library_load.catalog = index_library(strings.trim_right(library_config.media_root, "/"), false)}
+	if library_load.client != nil {
+		library_load.catalog = index_library(
+			strings.trim_right(library_config.media_root, "/"),
+			false,
+		)
+		library_load.refresh_ok = len(library_load.catalog.issues) == 0
+		if library_load.refresh_ok {_ = library.write_snapshot(&library_cache, library_config.media_root, library_load.catalog)} else {
+			library_load.error = strings.clone("library refresh failed")
+		}
+	}
 	sync.mutex_lock(&library_load.mutex)
 	library_load.ready = true
 	sync.mutex_unlock(&library_load.mutex)
@@ -117,7 +152,15 @@ list_nfs :: proc(data: rawptr, path: string) -> (entries: [dynamic]library.Entry
 		if entry == nil {break}
 		name := string(entry.name)
 		if name == "." || name == ".." || (entry.type != 1 && entry.type != 2) {continue}
-		append(&entries, library.Entry{strings.clone(name), entry.type == 2, entry.size})
+		append(
+			&entries,
+			library.Entry {
+				strings.clone(name),
+				entry.type == 2,
+				entry.size,
+				i64(entry.mtime.sec) * 1_000_000_000 + i64(entry.mtime.usec) * 1000,
+			},
+		)
 	}
 	return entries, true
 }
@@ -125,11 +168,26 @@ list_nfs :: proc(data: rawptr, path: string) -> (entries: [dynamic]library.Entry
 prefetch_nfos :: proc(data: rawptr, files: []library.NFO_File) {
 	load := cast(^Library_Load)data
 	load.nfos = make([]nfs.Read_Request, len(files))
-	for file, i in files {load.nfos[i] = {
+	hits := 0
+	for file, i in files {
+		load.nfos[i] = {
 			path = file.path,
 			size = file.size,
-		}}
+		}
+		bytes, found := cache.get(&library_cache, file.path, {file.size, file.modified_ns})
+		if found {load.nfos[i].data = bytes; hits += 1}
+	}
+	fmt.printf("metadata cache hits=%d files=%d\n", hits, len(files))
+	if hits == len(files) {return}
 	nfs.read_many(load.client, load.nfos, &load.cancelled)
+	if !sync.atomic_load(&load.cancelled) {
+		for file, i in files {
+			request := load.nfos[i]
+			if request.error == 0 &&
+			   request.data !=
+				   nil {_ = cache.put(&library_cache, file.path, {file.size, file.modified_ns}, request.data)}
+		}
+	}
 }
 
 read_nfo :: proc(data: rawptr, path: string, _: u64) -> ([]u8, bool) {
@@ -146,6 +204,8 @@ read_nfo :: proc(data: rawptr, path: string, _: u64) -> ([]u8, bool) {
 request_series :: proc(directory: string) -> bool {
 	for loaded in loaded_series {if loaded == directory {return true}}
 	sync.mutex_lock(&library_load.mutex)
+	if library_load.client == nil &&
+	   library_load.error != "" {sync.mutex_unlock(&library_load.mutex); return true}
 	if library_load.pending_series == directory ||
 	   library_load.episode_directory ==
 		   directory {sync.mutex_unlock(&library_load.mutex); return false}
@@ -158,8 +218,15 @@ request_series :: proc(directory: string) -> bool {
 poll_library :: proc(renderer: ^sdl.Renderer) {
 	if library_load.worker == nil {return}
 	sync.mutex_lock(&library_load.mutex)
-	attach := library_load.ready
-	library_load.ready = false
+	// Do not change episode indices or a pending playback choice during refresh.
+	attach :=
+		library_load.ready &&
+		(!library_load.refresh_ok ||
+				(ui.series_index < 0 &&
+						session == nil &&
+						ui.resume.path == "" &&
+						ui.play_request == ""))
+	if attach {library_load.ready = false}
 	episodes_ready, directory, episodes :=
 		library_load.episodes_ready, library_load.episode_directory, library_load.episodes
 	library_load.episodes_ready, library_load.episodes = false, {}
@@ -169,20 +236,31 @@ poll_library :: proc(renderer: ^sdl.Renderer) {
 	}
 	sync.mutex_unlock(&library_load.mutex)
 	if attach {
-		ui.catalog = library_load.catalog
-		ui.refresh_items()
+		if library_load.refresh_ok || !library_load.using_snapshot {
+			ui.replace_catalog(library_load.catalog)
+			library_load.using_snapshot = false
+			clear(&loaded_series)
+		} else {library.destroy(&library_load.catalog)}
 		ui.loading = false
 		ui.notice = library_load.error
-		if library_load.error == "" &&
+		if !artwork.started &&
+		   len(ui.catalog.items) > 0 &&
 		   !start_artwork() {ui.notice = "cannot start artwork readers"}
-		for issue in ui.catalog.issues {fmt.eprintln(issue)}
+		fmt.printf("library refresh at_ms=%d ok=%v\n", sdl.GetTicks(), library_load.refresh_ok)
 		library_dirty = true
 	}
 	if episodes_ready {
-		append(&library_load.catalog.items, ..episodes.items[:])
-		append(&library_load.catalog.issues, ..episodes.issues[:])
+		target := library_load.using_snapshot ? &library_load.warm : &library_load.catalog
+		append(&target.items, ..episodes.items[:])
+		append(&target.issues, ..episodes.issues[:])
+		if target.artwork == nil {target.artwork = make(map[string]library.File_Version)}
+		for path, version in episodes.artwork {
+			if current, found := &target.artwork[path];
+			   found {current^ = version; delete(path)} else {target.artwork[path] = version}
+		}
+		delete(episodes.artwork)
 		if len(episodes.issues) == 0 {append(&loaded_series, directory)}
-		ui.catalog = library_load.catalog
+		ui.catalog = target^
 		delete(episodes.items); delete(episodes.issues)
 		if ui.series_index >= 0 && ui.catalog.items[ui.series_index].directory == directory {
 			ui.loading = false
@@ -201,8 +279,11 @@ close_library :: proc() {
 	sync.mutex_unlock(&library_load.mutex)
 	close_artwork()
 	if library_load.worker != nil {thread.destroy(library_load.worker)}
+	cache.destroy(&library_cache)
 	library.destroy(&library_load.episodes)
 	library.destroy(&library_load.catalog)
+	// The warm generation keeps all borrowed in-flight artwork paths alive.
+	library.destroy(&library_load.warm)
 	ui.catalog = {}
 	delete(loaded_series)
 	delete(library_load.error)

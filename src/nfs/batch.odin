@@ -94,6 +94,7 @@ read_many :: proc(client: ^NFS_Context, requests: []Read_Request, cancelled: ^bo
 			}
 			if slot.request != nil || stopping || next >= len(requests) {continue}
 			request := &requests[next]; next += 1
+			if request.data != nil {continue} 	// Already supplied by the local cache.
 			if request.size > 2 * 1024 * 1024 {request.error = -27; continue}
 			request.data = make([]u8, int(request.size))
 			slot.request = request

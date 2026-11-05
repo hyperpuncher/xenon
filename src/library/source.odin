@@ -2,11 +2,13 @@ package library
 
 import "core:os"
 import "core:strings"
+import "core:time"
 
 Entry :: struct {
-	name:      string,
-	directory: bool,
-	size:      u64,
+	name:        string,
+	directory:   bool,
+	size:        u64,
+	modified_ns: i64,
 }
 Source :: struct {
 	data:     rawptr,
@@ -22,7 +24,7 @@ list_local :: proc(_: rawptr, path: string) -> (result: [dynamic]Entry, ok: bool
 	for info in files {
 		if info.type == .Directory ||
 		   info.type ==
-			   .Regular {append(&result, Entry{strings.clone(info.name), info.type == .Directory, u64(info.size)})}
+			   .Regular {append(&result, Entry{strings.clone(info.name), info.type == .Directory, u64(info.size), time.to_unix_nanoseconds(info.modification_time)})}
 		os.file_info_delete(info, context.allocator)
 	}
 	return result, true

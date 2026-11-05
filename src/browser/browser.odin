@@ -36,6 +36,17 @@ refresh_items :: proc() {
 	selected = clamp(selected, 0, max(0, len(visible) - 1))
 }
 
+// The owner keeps the previous catalog alive until borrowed worker paths are released.
+replace_catalog :: proc(next: library.Catalog) {
+	path := ""
+	if len(visible) > 0 {path = catalog.items[visible[selected]].nfo_path}
+	catalog = next
+	refresh_items()
+	for index, position in visible {
+		if catalog.items[index].nfo_path == path {selected = position; break}
+	}
+}
+
 activate :: proc() {
 	if len(visible) == 0 {return}
 	index := visible[selected]

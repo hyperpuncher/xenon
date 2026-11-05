@@ -1,5 +1,6 @@
 package library
 
+import "../cache"
 import "base:runtime"
 import "core:encoding/xml"
 import "core:strconv"
@@ -19,9 +20,11 @@ Item :: struct {
 	premiered, runtime, quality, hdr:             string,
 	season, episode:                              int,
 }
+File_Version :: cache.Version
 Catalog :: struct {
-	items:  [dynamic]Item,
-	issues: [dynamic]string,
+	items:   [dynamic]Item,
+	issues:  [dynamic]string,
+	artwork: map[string]File_Version,
 }
 
 less :: proc(a, b: Item) -> bool {

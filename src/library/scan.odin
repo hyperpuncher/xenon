@@ -6,9 +6,10 @@ import "core:slice"
 import "core:strings"
 
 NFO_File :: struct {
-	path:      string,
-	size:      u64,
-	directory: int,
+	path:        string,
+	size:        u64,
+	directory:   int,
+	modified_ns: i64,
 }
 Scan_Directory :: struct {
 	path:         string,
@@ -69,7 +70,12 @@ scan_paths :: proc(
 			   (entry.name == "tvshow.nfo" && !directory.has_episodes) {continue}
 			append(
 				&files,
-				NFO_File{fmt.aprintf("%s/%s", directory.path, entry.name), entry.size, index},
+				NFO_File {
+					fmt.aprintf("%s/%s", directory.path, entry.name),
+					entry.size,
+					index,
+					entry.modified_ns,
+				},
 			)
 		}
 	}
@@ -125,6 +131,16 @@ discover :: proc(
 ) {
 	entries, ok := source.list(source.data, path)
 	if !ok {append(&result.issues, fmt.aprintf("cannot read %s", path)); return}
+	// Directory attributes also version the artwork, without extra network stats.
+	for entry in entries {
+		if entry.directory {continue}
+		ext := strings.to_lower(filepath.ext(entry.name))
+		image := ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".webp"
+		delete(ext)
+		if !image {continue}
+		if result.artwork == nil {result.artwork = make(map[string]File_Version)}
+		result.artwork[fmt.aprintf("%s/%s", path, entry.name)] = {entry.size, entry.modified_ns}
+	}
 	index := len(directories^)
 	append(
 		directories,
