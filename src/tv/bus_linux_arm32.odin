@@ -27,6 +27,8 @@ foreign luna {
 	LSGmainContextAttach :: proc(handle, main_context: rawptr, error: ^LS_Error) -> bool ---
 	LSUnregister :: proc(handle: rawptr, error: ^LS_Error) -> bool ---
 	LSCall :: proc(handle: rawptr, uri, payload: cstring, callback: Callback, data: rawptr, token: ^c.ulong, error: ^LS_Error) -> bool ---
+	LSCallOneReply :: proc(handle: rawptr, uri, payload: cstring, callback: Callback, data: rawptr, token: ^c.ulong, error: ^LS_Error) -> bool ---
+	LSCallCancel :: proc(handle: rawptr, token: c.ulong, error: ^LS_Error) -> bool ---
 	LSMessageGetPayload :: proc(message: rawptr) -> cstring ---
 	LSErrorInit :: proc(error: ^LS_Error) -> bool ---
 	LSErrorFree :: proc(error: ^LS_Error) ---

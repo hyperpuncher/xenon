@@ -1,8 +1,56 @@
 package main
 
 import "base:runtime"
+import "core:c"
 import "core:fmt"
 import sdl "vendor:sdl3"
+
+Panel_Query :: struct {
+	size:        [2]i32,
+	done, valid: bool,
+}
+panel_size: [2]i32
+
+panel_reply :: proc "c" (_: rawptr, message: rawptr, data: rawptr) -> bool {
+	context = runtime.default_context()
+	query := cast(^Panel_Query)data
+	query.size, query.valid = panel_resolution(string(LSMessageGetPayload(message)))
+	query.done = true
+	return true
+}
+
+query_panel_size :: proc() -> [2]i32 {
+	for request in ([]struct {
+			uri, payload: cstring,
+		}{{"luna://com.webos.service.panelcontroller/getPanelResolution", "{}"}, {"luna://com.webos.service.tv.systemproperty/getSystemInfo", "{\"keys\":[\"UHD\"]}"}}) {
+		error: LS_Error
+		LSErrorInit(&error)
+		defer LSErrorFree(&error)
+		query: Panel_Query
+		token: c.ulong
+		if !LSCallOneReply(
+			bus,
+			request.uri,
+			request.payload,
+			panel_reply,
+			&query,
+			&token,
+			&error,
+		) {continue}
+		started := sdl.GetTicks()
+		for !query.done && sdl.GetTicks() - started < 1500 {poll_services(); sdl.Delay(1)}
+		if !query.done {
+			// The callback must not keep a pointer to this stack after a timeout.
+			_ = LSCallCancel(bus, token, &error)
+		}
+		if query.valid {
+			fmt.printf("native panel=%dx%d source=%s\n", query.size[0], query.size[1], request.uri)
+			return query.size
+		}
+	}
+	fmt.eprintln("native panel resolution unavailable; using SDL display dimensions")
+	return {}
+}
 
 create_window :: proc() -> ^sdl.Window {
 	_ = sdl.GL_SetAttribute(.CONTEXT_PROFILE_MASK, i32(sdl.GL_CONTEXT_PROFILE_ES))
@@ -21,8 +69,12 @@ create_window :: proc() -> ^sdl.Window {
 	_ = sdl.SetBooleanProperty(properties, sdl.PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN, true)
 	bounds: sdl.Rect
 	if !sdl.GetDisplayBounds(sdl.GetPrimaryDisplay(), &bounds) {return nil}
-	_ = sdl.SetNumberProperty(properties, sdl.PROP_WINDOW_CREATE_WIDTH_NUMBER, i64(bounds.w))
-	_ = sdl.SetNumberProperty(properties, sdl.PROP_WINDOW_CREATE_HEIGHT_NUMBER, i64(bounds.h))
+	// Size the app buffer, not the system compositor output.
+	panel_size = query_panel_size()
+	width, height := panel_size[0], panel_size[1]
+	if width <= 0 || height <= 0 {width, height = bounds.w, bounds.h}
+	_ = sdl.SetNumberProperty(properties, sdl.PROP_WINDOW_CREATE_WIDTH_NUMBER, i64(width))
+	_ = sdl.SetNumberProperty(properties, sdl.PROP_WINDOW_CREATE_HEIGHT_NUMBER, i64(height))
 	return sdl.CreateWindowWithProperties(properties)
 }
 

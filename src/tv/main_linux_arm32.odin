@@ -224,6 +224,14 @@ run :: proc() -> bool {
 		output_w,
 		output_h,
 	)
+	if panel_size != ([2]i32{}) &&
+	   (pixel_w != panel_size[0] ||
+			   pixel_h != panel_size[1] ||
+			   output_w != panel_size[0] ||
+			   output_h != panel_size[1]) {
+		fmt.eprintln("native panel resolution was not applied to the render buffer")
+		return false
+	}
 	// The hardware video plane is behind this transparent SDL surface.
 	if !sdl.SetRenderDrawColor(renderer, 0, 0, 0, 0) ||
 	   !sdl.RenderClear(renderer) ||
