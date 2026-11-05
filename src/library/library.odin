@@ -5,6 +5,7 @@ import "base:runtime"
 import "core:encoding/xml"
 import "core:strconv"
 import "core:strings"
+import "core:time"
 
 Kind :: enum {
 	Movie,
@@ -19,6 +20,7 @@ Item :: struct {
 	fanart_path, logo_path:                       string,
 	premiered, runtime, quality, hdr:             string,
 	season, episode:                              int,
+	added_at:                                     i64,
 }
 File_Version :: cache.Version
 Catalog :: struct {
@@ -89,6 +91,9 @@ read_document :: proc(doc: ^xml.Document) -> (item: Item, ok: bool) {
 		}
 	}
 	item.premiered = field(doc, "premiered")
+	added := field(doc, "dateadded")
+	item.added_at = added_time(added)
+	delete(added)
 	item.runtime = field(doc, "runtime")
 	parent := xml.Element_ID(0)
 	for tag in ([]string{"fileinfo", "streamdetails", "video"}) {
@@ -129,6 +134,19 @@ read_document :: proc(doc: ^xml.Document) -> (item: Item, ok: bool) {
 	for genre in genres {delete(genre)}
 	delete(genres)
 	return item, true
+}
+
+// Kodi NFO dates can omit the zone. Treat those dates consistently as UTC.
+added_time :: proc(value: string) -> i64 {
+	if value == "" {return 0}
+	text := value
+	if len(value) == 19 {
+		text = strings.concatenate({value, "Z"})
+		defer delete(text)
+	}
+	stamp, consumed := time.iso8601_to_time_utc(text)
+	if consumed == 0 || consumed != len(text) {return 0}
+	return max(0, time.to_unix_nanoseconds(stamp))
 }
 
 int_element :: proc(doc: ^xml.Document, id: xml.Element_ID) -> int {

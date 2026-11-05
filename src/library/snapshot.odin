@@ -6,7 +6,7 @@ import "core:fmt"
 
 // A source-scoped catalog can be shown before the next server scan completes.
 read_snapshot :: proc(store: ^cache.Store, root: string) -> (Catalog, bool) {
-	key := fmt.aprintf("catalog-v1:%s", root)
+	key := fmt.aprintf("catalog-v2:%s", root)
 	defer delete(key)
 	data, found := cache.get(store, key, {})
 	if !found {return {}, false}
@@ -43,7 +43,7 @@ write_snapshot :: proc(store: ^cache.Store, root: string, catalog: Catalog) -> b
 	data, err := json.marshal(catalog)
 	if err != nil {return false}
 	defer delete(data)
-	key := fmt.aprintf("catalog-v1:%s", root)
+	key := fmt.aprintf("catalog-v2:%s", root)
 	defer delete(key)
 	return cache.put(store, key, {}, data, replace = true)
 }

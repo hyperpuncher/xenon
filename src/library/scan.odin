@@ -16,6 +16,9 @@ Scan_Directory :: struct {
 	entries:      [dynamic]Entry,
 	movies:       bool,
 	has_episodes: bool,
+	// Parent directory entry time: the last time anything was added to, or
+	// replaced inside, this show or film folder.
+	modified_ns:  i64,
 }
 
 // Discover once, batch reads if the source supports it, then parse local bytes.
@@ -54,10 +57,19 @@ scan_paths :: proc(
 		for directory in directories {for entry in directory.entries {delete(entry.name)}; delete(directory.entries); delete(directory.path)}
 		delete(directories)
 	}
-	if episodes_only {discover(&result, &directories, source, root, false, true, 0)} else {
+	if episodes_only {discover(&result, &directories, source, root, false, true, 0, 0)} else {
 		for group in ([]string{"movies", "tv"}) {
 			path := fmt.aprintf("%s/%s", root, group)
-			discover(&result, &directories, source, path, group == "movies", include_episodes, 0)
+			discover(
+				&result,
+				&directories,
+				source,
+				path,
+				group == "movies",
+				include_episodes,
+				0,
+				0,
+			)
 			delete(path)
 		}
 	}
@@ -92,11 +104,21 @@ scan_paths :: proc(
 		   (episodes_only && item.kind != .Episode) {destroy_item(item); continue}
 		item.nfo_path, item.directory = strings.clone(file.path), strings.clone(directory.path)
 		stem := strings.trim_suffix(filepath.base(file.path), ".nfo")
-		if item.kind != .Series {
+		// Prefer the NFO added date, then the media file time for a film and the
+		// folder time for a show. Never the NFO time: a metadata refresh rewrites
+		// it without adding anything.
+		if item.kind == .Series {
+			if item.added_at == 0 {item.added_at = max(0, directory.modified_ns)}
+		} else {
 			name := media_file(directory.entries[:], stem)
 			if name ==
 			   "" {append(&result.issues, fmt.aprintf("no matching media: %s", file.path)); destroy_item(item); continue}
 			item.media_path = fmt.aprintf("%s/%s", directory.path, name)
+			if item.added_at == 0 {
+				for entry in directory.entries {
+					if entry.name == name {item.added_at = max(0, entry.modified_ns); break}
+				}
+			}
 		}
 		poster :=
 			item.kind == .Episode ? strings.concatenate({stem, "-thumb.jpg"}) : strings.clone("poster.jpg")
@@ -126,6 +148,7 @@ discover :: proc(
 	path: string,
 	movies, episodes: bool,
 	depth: int,
+	modified_ns: i64,
 ) -> (
 	has_episodes: bool,
 ) {
@@ -144,7 +167,12 @@ discover :: proc(
 	index := len(directories^)
 	append(
 		directories,
-		Scan_Directory{path = strings.clone(path), entries = entries, movies = movies},
+		Scan_Directory {
+			path = strings.clone(path),
+			entries = entries,
+			movies = movies,
+			modified_ns = modified_ns,
+		},
 	)
 	if !movies {
 		for entry in entries {
@@ -168,6 +196,7 @@ discover :: proc(
 			movies,
 			episodes,
 			depth + 1,
+			entry.modified_ns,
 		) {has_episodes = true}
 		delete(child)
 	}

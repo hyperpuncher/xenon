@@ -6,6 +6,7 @@ import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:testing"
+import "core:time"
 
 Batch_Test :: struct {
 	t:          ^testing.T,
@@ -53,14 +54,18 @@ scan_hides_empty_shows_without_reading_episode_metadata_at_startup :: proc(t: ^t
 		data = &state,
 		list = proc(data: rawptr, path: string) -> (entries: [dynamic]Entry, ok: bool) {
 			entries, ok = list_local(data, path)
-			// Check source-version propagation without depending on filesystem timestamps.
-			for &entry in entries {entry.modified_ns = 123456789}
+			// Folders, metadata and media get distinct times so the source of
+			// the added date is visible.
+			for &entry in entries {
+				entry.modified_ns =
+					entry.directory ? 456789012 : filepath.ext(entry.name) == ".nfo" ? 246913578 : 123456789
+			}
 			return
 		},
 		prefetch = proc(data: rawptr, files: []NFO_File) {
 			state := cast(^Batch_Test)data
 			state.prefetched, state.count = true, len(files)
-			for file in files {testing.expect_value(state.t, file.modified_ns, i64(123456789))}
+			for file in files {testing.expect_value(state.t, file.modified_ns, i64(246913578))}
 		},
 		read = proc(data: rawptr, path: string, size: u64) -> ([]u8, bool) {
 			state := cast(^Batch_Test)data
@@ -73,6 +78,14 @@ scan_hides_empty_shows_without_reading_episode_metadata_at_startup :: proc(t: ^t
 	testing.expect_value(t, state.count, 4)
 	testing.expect_value(t, len(catalog.items), 4)
 	testing.expect_value(t, len(catalog.issues), 0)
+	for item in catalog.items {
+		// A film uses its media time, a show its folder time, never the NFO time.
+		testing.expect_value(
+			t,
+			item.added_at,
+			item.kind == .Movie ? i64(123456789) : i64(456789012),
+		)
+	}
 	path := fmt.aprintf("%s/tv/Show", root)
 	defer delete(path)
 	state.prefetched = false
@@ -95,4 +108,42 @@ scan_hides_empty_shows_without_reading_episode_metadata_at_startup :: proc(t: ^t
 		testing.expect(t, found, series.title)
 	}
 	testing.expect_value(t, series_count, 3)
+}
+
+@(test)
+rewritten_metadata_cannot_move_a_title_to_the_newest_end :: proc(t: ^testing.T) {
+	root, err := os.make_directory_temp("/tmp", "xenon-rewrite-*", context.allocator)
+	if !testing.expect(t, err == nil) {return}
+	defer delete(root)
+	defer os.remove_all(root)
+	series := fmt.aprintf("%s/tv/Show", root)
+	defer delete(series)
+	nfo := fmt.aprintf("%s/tvshow.nfo", series)
+	defer delete(nfo)
+	episode := fmt.aprintf("%s/Ep.nfo", series)
+	defer delete(episode)
+	assert(os.make_directory_all(series) == nil)
+	assert(os.write_entire_file(nfo, `<tvshow><title>Show</title></tvshow>`) == nil)
+	assert(
+		os.write_entire_file(episode, `<episodedetails><title>Episode</title></episodedetails>`) ==
+		nil,
+	)
+	assert(os.write_entire_file(fmt.tprintf("%s/Ep.mkv", series), "") == nil)
+	first := scan(root, {}, include_episodes = false)
+	defer destroy(&first)
+	if !testing.expect_value(t, len(first.items), 1) {return}
+	folder_time := first.items[0].added_at
+	testing.expect(t, folder_time > 0, "the show uses its folder time")
+
+	// A Sonarr metadata refresh rewrites the NFO and its modification time.
+	assert(
+		os.write_entire_file(nfo, `<tvshow><title>Show</title><plot>Changed</plot></tvshow>`) ==
+		nil,
+	)
+	later := time.time_add(time.now(), 24 * time.Hour)
+	assert(os.change_times(nfo, later, later) == nil)
+	second := scan(root, {}, include_episodes = false)
+	defer destroy(&second)
+	testing.expect_value(t, len(second.items), 1)
+	testing.expect_value(t, second.items[0].added_at, folder_time)
 }

@@ -32,7 +32,7 @@ snapshot_survives_restart_and_keeps_the_last_complete_scan :: proc(t: ^testing.T
 	assert(os.write_entire_file(poster, "poster") == nil)
 	first := scan(root)
 	assert(len(first.items) == 1 && len(first.issues) == 0)
-	version := first.artwork[poster]
+	version, added_at := first.artwork[poster], first.items[0].added_at
 	s: cache.Store
 	defer cache.destroy(&s)
 	assert(cache.init(&s, fmt.tprintf("%s/cache", root), "server-a"))
@@ -43,6 +43,7 @@ snapshot_survives_restart_and_keeps_the_last_complete_scan :: proc(t: ^testing.T
 	warm, found := read_snapshot(&s, root)
 	assert(found)
 	testing.expect_value(t, warm.items[0].title, "Film")
+	testing.expect_value(t, warm.items[0].added_at, added_at)
 	testing.expect_value(t, warm.items[0].quality, "FHD")
 	testing.expect_value(t, warm.items[0].rating_source, "IMDb")
 	testing.expect_value(t, warm.artwork[poster], version)
@@ -88,7 +89,7 @@ damaged_catalog_payloads_are_rejected_even_with_a_valid_checksum :: proc(t: ^tes
 	defer cache.destroy(&s)
 	assert(cache.init(&s, root, "server"))
 	for payload in ([]string{`{"items":[{"title":"bad","quality":"unknown","rating_source":"other"}]}`, `{"items":[{"title":"truncated"`}) {
-		assert(cache.put(&s, "catalog-v1:/media", {}, transmute([]u8)payload, replace = true))
+		assert(cache.put(&s, "catalog-v2:/media", {}, transmute([]u8)payload, replace = true))
 		_, found := read_snapshot(&s, "/media")
 		testing.expect(t, !found, payload)
 	}
