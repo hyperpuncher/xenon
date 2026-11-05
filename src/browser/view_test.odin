@@ -59,7 +59,12 @@ poster_borders_stay_even_when_artwork_aspect_ratios_differ :: proc(t: ^testing.T
 		poster := sdl.CreateSurface(size[0], size[1], .RGBA32)
 		assert(poster != nil)
 		assert(sdl.ClearSurface(poster, 1, 0, 0, 1))
-		publish_image(renderer, {"/border-test.jpg", 450, 675}, poster)
+		width, height := poster_pixels()
+		publish_image(
+			renderer,
+			{path = "/border-test.jpg", width = width, height = height},
+			poster,
+		)
 		sdl.DestroySurface(poster)
 		assert(draw(renderer))
 		box := clay.GetElementData(clay.ID("card", 0)).boundingBox
@@ -303,6 +308,51 @@ browser_navigation_and_artwork_render_without_a_tv :: proc(t: ^testing.T) {
 	width: c.int
 	assert(ttf.GetStringSize(fonts[0], raw_data(fitted), c.size_t(len(fitted)), &width, nil))
 	testing.expect(t, width <= 140)
+
+	// Movie, series, and episode artwork share the same pending indicator.
+	async_images = true
+	defer {async_images = false}
+	catalog.items[12].poster_path = path
+	for view in 0 ..< 3 {
+		if view == 1 {handle_key(sdl.K_TAB)}
+		if view == 2 {handle_key(sdl.K_RETURN)}
+		clear_images()
+		assert(draw(renderer))
+		testing.expect(t, spinner_visible, "a pending poster must request animated frames")
+		box := clay.GetElementData(clay.ID("card-frame", 0)).boundingBox
+		cx, cy := box.x + box.width / 2, box.y + box.height / 2
+		center, outside: int
+		for y in int(box.y) + 18 ..< int(box.y + box.height) - 18 {
+			for x in int(box.x) + 18 ..< int(box.x + box.width) - 18 {
+				value: u8
+				assert(sdl.ReadSurfacePixel(surface, i32(x), i32(y), nil, &value, nil, nil))
+				if value < 100 {continue}
+				if abs(f32(x) - cx) <= 32 &&
+				   abs(f32(y) - cy) <= 32 {center += 1} else {outside += 1}
+			}
+		}
+		testing.expect(t, center > 0, "the spinner must be visible at the poster center")
+		testing.expect(t, outside == 0, "no loading title may appear elsewhere in the poster")
+		poster_width, poster_height := poster_pixels()
+		request := Image_Request {
+			path   = path,
+			width  = poster_width,
+			height = poster_height,
+		}
+		publish_image(renderer, request, nil)
+		assert(draw(renderer))
+		testing.expect(t, !spinner_visible, "a failed image must not spin forever")
+		poster := sdl.CreateSurface(4, 6, .RGBA32)
+		assert(poster != nil)
+		assert(sdl.ClearSurface(poster, 0.8, 0.1, 0.1, 1))
+		publish_image(renderer, request, poster)
+		sdl.DestroySurface(poster)
+		assert(draw(renderer))
+		testing.expect(t, !spinner_visible, "a loaded image must stop the animation")
+		assert(sdl.ReadSurfacePixel(surface, i32(cx), i32(cy), &red, &green, nil, nil))
+		testing.expect(t, red > 180 && green < 60, "the poster must replace the spinner")
+	}
+	async_images = false
 
 	// Reopening must not use the previous layout arena or text engine.
 	close()

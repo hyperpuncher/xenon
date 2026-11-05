@@ -266,7 +266,7 @@ run :: proc() -> bool {
 		wait_ms: i32 = 100
 		if session != nil && (!paused || !bound || seek_pending) {wait_ms = 10}
 		if session == nil &&
-		   ui.loading {wait_ms = min(wait_ms, i32(max(i64(0), 33 - i64(wait_now - last_animation_frame))))}
+		   ui.spinner_visible {wait_ms = min(wait_ms, i32(max(i64(0), 33 - i64(wait_now - last_animation_frame))))}
 		if state_dirty {wait_ms = min(wait_ms, i32(max(i64(0), 250 - i64(wait_now - last_state))))}
 		if ui_dirty {wait_ms = 0}
 		event: sdl.Event
@@ -371,11 +371,10 @@ run :: proc() -> bool {
 		if library_mode &&
 		   session == nil &&
 		   running &&
-		   (library_dirty || (ui.loading && sdl.GetTicks() - last_animation_frame >= 33)) {
+		   (library_dirty || (ui.spinner_visible && sdl.GetTicks() - last_animation_frame >= 33)) {
 			frame_started := sdl.GetTicks()
 			if !ui.draw(renderer) {fmt.eprintln(sdl.GetError()); return false}
 			library_frame_ms = sdl.GetTicks() - frame_started
-			if !ui.loading {fmt.eprintln("library frame ms:", library_frame_ms)}
 			state_dirty = true
 			submit_artwork()
 			last_animation_frame = sdl.GetTicks()

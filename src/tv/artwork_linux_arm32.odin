@@ -1,6 +1,7 @@
 package main
 
 import ui "../browser"
+import "../cache"
 import "../nfs"
 import "core:fmt"
 import "core:sync"
@@ -44,16 +45,10 @@ artwork_wanted :: proc(request: ui.Image_Request) -> bool {
 }
 
 load_artwork :: proc(worker: ^thread.Thread) {
-	// libnfs contexts are not shared between threads.
-	client, err := nfs.connect(library_config.export_url)
-	if client == nil {
-		sync.mutex_lock(&artwork.mutex)
-		if artwork.error == "" {artwork.error = err} else {delete(err)}
-		sync.mutex_unlock(&artwork.mutex)
-		wake_ui()
-		return
-	}
-	defer nfs.nfs_destroy_context(client)
+	// Cached pixels and originals do not wait for a network connection.
+	client: ^nfs.NFS_Context
+	attempted: bool
+	defer if client != nil {nfs.nfs_destroy_context(client)}
 	slot := &artwork.slots[worker.user_index]
 	sync.mutex_lock(&artwork.mutex)
 	for !sync.atomic_load(&artwork.cancelled) {
@@ -68,25 +63,68 @@ load_artwork :: proc(worker: ^thread.Thread) {
 		sync.mutex_unlock(&artwork.mutex)
 
 		start := sdl.GetTicks()
-		data, ok := nfs.read_all(client, request.path, limit = 8 * 1024 * 1024)
+		surface := ui.read_pixels(&library_cache, request)
+		pixels_hit := surface != nil
+		cached := pixels_hit
+		data: []u8
+		ok: bool
+		version := request.version
+		if !pixels_hit {
+			if request.version.size >
+			   0 {data, ok = cache.get(&library_cache, request.path, version)}
+			cached = ok
+			if !ok {
+				if !attempted {
+					attempted = true
+					err: string
+					client, err = nfs.connect(library_config.export_url)
+					if client == nil {
+						sync.mutex_lock(&artwork.mutex)
+						if artwork.error == "" {artwork.error = err} else {delete(err)}
+						sync.mutex_unlock(&artwork.mutex)
+					}
+				}
+				if client != nil {
+					// The catalog already supplied the source version in this request.
+					size: Maybe(u64)
+					if version.size > 0 {size = version.size}
+					data, ok = nfs.read_all(
+						client,
+						request.path,
+						cache.MAX_FILE,
+						known_size = size,
+					)
+					if ok &&
+					   version.size >
+						   0 {_ = cache.put(&library_cache, request.path, version, data)}
+				}
+			}
+		}
 		read_ms := sdl.GetTicks() - start
 		sync.mutex_lock(&artwork.mutex)
-		if !artwork_wanted(request) || sync.atomic_load(&artwork.cancelled) {
+		// Finish poster work across scrolls. Only obsolete backdrops and stopped
+		// browsing are cancelled, so completed posters remain useful on return.
+		if sync.atomic_load(&artwork.cancelled) ||
+		   artwork.wanted_count == 0 ||
+		   (request.backdrop && !artwork_wanted(request)) {
 			delete(data)
+			if surface != nil {sdl.DestroySurface(surface)}
 			slot.request = {}
 			continue
 		}
 		sync.mutex_unlock(&artwork.mutex)
 		start = sdl.GetTicks()
-		surface: ^sdl.Surface
-		if ok {surface = ui.decode_image(data, request)}
+		if !pixels_hit && ok {surface = ui.decode_image(data, request)}
 		delete(data)
+		if !pixels_hit && surface != nil {_ = ui.write_pixels(&library_cache, request, surface)}
 		fmt.printf(
-			"artwork worker=%d read_ms=%d process_ms=%d success=%v path=%s\n",
+			"artwork worker=%d read_ms=%d process_ms=%d success=%v cache_hit=%v pixels_hit=%v path=%s\n",
 			worker.user_index,
 			read_ms,
 			sdl.GetTicks() - start,
 			surface != nil,
+			cached,
+			pixels_hit,
 			request.path,
 		)
 
@@ -114,15 +152,6 @@ submit_artwork :: proc(active: bool = true) {
 		artwork.pending[artwork.pending_count] = request
 		artwork.pending_count += 1
 	}
-	if len(ui.visible) > 0 {
-		selected_path := ui.item_poster(ui.visible[ui.selected])
-		for request, index in artwork.pending[:artwork.pending_count] {
-			if request.path != selected_path {continue}
-			copy(artwork.pending[1:index + 1], artwork.pending[:index])
-			artwork.pending[0] = request
-			break
-		}
-	}
 	sync.cond_broadcast(&artwork.changed)
 }
 
@@ -138,7 +167,12 @@ poll_artwork :: proc(renderer: ^sdl.Renderer) {
 		wanted := artwork_wanted(request)
 		sync.mutex_unlock(&artwork.mutex)
 		if !ready {continue}
-		if wanted && ui.image_wanted(request) {ui.publish_image(renderer, request, surface)}
+		version, current := ui.catalog.artwork[request.path]
+		if session == nil &&
+		   ((wanted && ui.image_wanted(request)) ||
+				   (!request.backdrop && current && version == request.version)) {
+			ui.publish_image(renderer, request, surface)
+		}
 		if surface != nil {sdl.DestroySurface(surface)}
 		// Keep the request through upload to prevent duplicate work.
 		sync.mutex_lock(&artwork.mutex)

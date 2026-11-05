@@ -3,6 +3,7 @@ package browser
 
 import "../library"
 import "core:fmt"
+import "core:os"
 import "core:testing"
 import sdl "vendor:sdl3"
 
@@ -75,29 +76,44 @@ returning_to_posters_does_not_reload_them_after_backdrop_changes :: proc(t: ^tes
 	poster := sdl.CreateSurface(450, 675, .RGBA32)
 	assert(poster != nil)
 	defer sdl.DestroySurface(poster)
-	assert(sdl.ClearSurface(poster, 1, 0.2, 0.1, 1))
-	backdrop := sdl.CreateSurface(1920, 1080, .RGBA32)
+	backdrop := sdl.CreateSurface(640, 360, .RGBA32)
 	assert(backdrop != nil)
 	defer sdl.DestroySurface(backdrop)
-	assert(sdl.ClearSurface(backdrop, 0, 0, 0, 1))
 
 	logo := sdl.CreateSurface(680, 116, .RGBA32)
 	assert(logo != nil)
 	defer sdl.DestroySurface(logo)
-	assert(sdl.ClearSurface(logo, 1, 1, 1, 1))
-	assert(sdl.ClearSurface(surface, 0, 0, 0, 1))
-	for i in 0 ..< 3 {publish_image(renderer, {fmt.tprintf("/icon-%d.png", i), 64, 64}, surface)}
+	// An ordinary image at the logical canvas size is not a backdrop.
+	publish_image(renderer, {path = "/wide-poster.jpg", width = 1920, height = 1080}, poster)
+	for i in 0 ..< 3 {publish_image(renderer, {path = fmt.tprintf("/icon-%d.png", i), width = 64, height = 64}, surface)}
 	for i in 0 ..< 63 {
 		image_tick += 1
 		for &entry in images {entry.used = false}
 		for icon in 0 ..< 3 {_ = texture_for(renderer, fmt.tprintf("/icon-%d.png", icon), 64, 64)}
-		publish_image(renderer, {fmt.tprintf("/logo-%d.png", i), 680, 116}, logo)
-		publish_image(renderer, {fmt.tprintf("/poster-%d.jpg", i), 450, 675}, poster)
-		publish_image(renderer, {fmt.tprintf("/backdrop-%d.jpg", i), 1920, 1080}, backdrop)
+		publish_image(
+			renderer,
+			{path = fmt.tprintf("/logo-%d.png", i), width = 680, height = 116},
+			logo,
+		)
+		publish_image(
+			renderer,
+			{path = fmt.tprintf("/poster-%d.jpg", i), width = 450, height = 675},
+			poster,
+		)
+		publish_image(
+			renderer,
+			{
+				path = fmt.tprintf("/backdrop-%d.jpg", i),
+				width = 640,
+				height = 360,
+				backdrop = true,
+			},
+			backdrop,
+		)
 		trim_images()
 	}
 	backdrops: int
-	for entry in images {if entry.width == 1920 && entry.height == 1080 {backdrops += 1}}
+	for entry in images {if entry.backdrop {backdrops += 1}}
 	testing.expect_value(t, backdrops, 1)
 
 	async_images = true
@@ -106,20 +122,21 @@ returning_to_posters_does_not_reload_them_after_backdrop_changes :: proc(t: ^tes
 		testing.expect(t, texture_for(renderer, fmt.tprintf("/logo-%d.png", i), 680, 116) != nil)
 		texture := texture_for(renderer, fmt.tprintf("/poster-%d.jpg", i), 450, 675)
 		if !testing.expect(t, texture != nil, "previous posters must remain cached") {return}
-		assert(sdl.RenderTexture(renderer, texture, nil, nil))
-		assert(sdl.RenderPresent(renderer))
-		red: u8
-		assert(sdl.ReadSurfacePixel(surface, 0, 0, &red, nil, nil, nil))
-		testing.expect_value(t, red, u8(255))
 	}
+	testing.expect(t, texture_for(renderer, "/wide-poster.jpg", 1920, 1080) != nil)
 	testing.expect_value(t, image_request_count, 0)
+	testing.expect(t, texture_for(renderer, "/backdrop-0.jpg", 640, 360, backdrop = true) == nil)
 
 	// A longer history must still evict old posters rather than grow without a bound.
 	async_images = false
 	for i in 63 ..< 180 {
 		image_tick += 1
 		for &entry in images {entry.used = false}
-		publish_image(renderer, {fmt.tprintf("/poster-%d.jpg", i), 450, 675}, poster)
+		publish_image(
+			renderer,
+			{path = fmt.tprintf("/poster-%d.jpg", i), width = 450, height = 675},
+			poster,
+		)
 		trim_images()
 	}
 	bytes: i64
@@ -133,41 +150,135 @@ returning_to_posters_does_not_reload_them_after_backdrop_changes :: proc(t: ^tes
 }
 
 @(test)
-visible_posters_are_requested_before_six_offscreen_neighbors :: proc(t: ^testing.T) {
+local_refresh_returns_the_updated_texture_not_the_last_cache_entry :: proc(t: ^testing.T) {
+	root, err := os.make_directory_temp("/tmp", "xenon-local-artwork-*", context.allocator)
+	assert(err == nil)
+	defer delete(root)
+	defer os.remove_all(root)
+	path := fmt.caprintf("%s/poster.png", root)
+	defer delete(path)
+	source := sdl.CreateSurface(4, 4, .RGBA32)
+	assert(source != nil)
+	defer sdl.DestroySurface(source)
+	target := sdl.CreateSurface(4, 4, .RGBA32)
+	assert(target != nil)
+	defer sdl.DestroySurface(target)
+	renderer := sdl.CreateSoftwareRenderer(target)
+	assert(renderer != nil)
+	defer sdl.DestroyRenderer(renderer)
+	catalog.artwork = make(map[string]library.File_Version)
+	async_images = false
+	defer {clear_images(); delete(catalog.artwork); catalog = {}}
+	for version in 0 ..< 2 {
+		assert(sdl.ClearSurface(source, version == 0 ? 1 : 0, version == 1 ? 1 : 0, 0, 1))
+		stream := sdl.IOFromFile(path, "wb")
+		assert(stream != nil)
+		assert(sdl.SavePNG_IO(source, stream, true))
+		catalog.artwork[string(path)] = {100, i64(version)}
+		texture := texture_for(renderer, string(path), 4, 4)
+		if !testing.expect(t, texture != nil) {return}
+		assert(sdl.RenderTexture(renderer, texture, nil, nil) && sdl.RenderPresent(renderer))
+		pixel: [4]u8
+		assert(sdl.ReadSurfacePixel(target, 0, 0, &pixel[0], &pixel[1], &pixel[2], &pixel[3]))
+		testing.expect_value(
+			t,
+			pixel,
+			version == 0 ? [4]u8{255, 0, 0, 255} : [4]u8{0, 255, 0, 255},
+		)
+		// Replacing the first entry must not return this unrelated last entry.
+		publish_image(renderer, {path = "/other.jpg"}, nil)
+	}
+}
+
+@(test)
+posters_preload_before_scrolling_and_visible_requests_have_priority :: proc(t: ^testing.T) {
 	async_images = true
 	defer {
 		clear_images()
 		for item in catalog.items {delete(item.poster_path)}
 		delete(catalog.items); catalog = {}
 		delete(visible); visible = nil
-		selected = 0; series_index = -1; async_images = false
+		selected = 0; series_index = -1; tab = .Movie; async_images = false; font_scale = 1
 	}
-	for i in 0 ..< 30 {
-		append(&catalog.items, library.Item{poster_path = fmt.aprintf("/poster-%d.jpg", i)})
-		append(&visible, i)
+	for i in 0 ..< 85 {
+		append(
+			&catalog.items,
+			library.Item {
+				kind = i < 63 ? .Movie : .Series,
+				poster_path = fmt.aprintf("/poster-%d.jpg", i),
+			},
+		)
+		if i < 63 {append(&visible, i)}
 	}
-	for episodes in ([]bool{false, true}) {
-		series_index = episodes ? 0 : -1
-		width: i32 = episodes ? 672 : 450
-		height: i32 = episodes ? 378 : 675
-		for selection in ([]int{0, 12, 29}) {
-			selected = selection
+	surface := sdl.CreateSurface(4, 4, .RGBA32)
+	assert(surface != nil)
+	defer sdl.DestroySurface(surface)
+	renderer := sdl.CreateSoftwareRenderer(surface)
+	assert(renderer != nil)
+	defer sdl.DestroyRenderer(renderer)
+	cases := []struct {
+		episodes:      bool,
+		scale:         f32,
+		width, height: i32,
+	}{{false, 1, 220, 330}, {false, 2, 440, 660}, {true, 1, 336, 189}, {true, 2, 672, 378}}
+	for sample in cases {
+		clear_images()
+		series_index, font_scale, selected = sample.episodes ? 0 : -1, sample.scale, 12
+		image_request_count = 0
+		request_visible_posters(renderer)
+		testing.expect_value(
+			t,
+			image_requests[0],
+			Image_Request{path = "/poster-12.jpg", width = sample.width, height = sample.height},
+		)
+		for i in rail_start() ..< rail_end() {
+			testing.expect(
+				t,
+				image_wanted(
+					{path = item_poster(visible[i]), width = sample.width, height = sample.height},
+				),
+			)
+		}
+		// Simulate worker batches while the movie tab stays open. Both root
+		// tabs must preload before navigation; episode views stay independent.
+		for _ in 0 ..< len(catalog.items) {
 			image_request_count = 0
-			_ = texture_for(nil, "/fanart.jpg", 1920, 1080)
-			_ = texture_for(nil, "/clearlogo.png", 680, 116)
-			start, end := rail_start(), rail_end()
-			for i in start ..< end {_ = rail_poster(nil, i)}
-			demand_count, demand := image_request_count, image_requests
-			prefetch_posters(nil)
-			for i in 0 ..< demand_count {testing.expect_value(t, image_requests[i], demand[i])}
-			for i in 0 ..< len(visible) {
-				expected := i >= max(0, start - 6) && i < min(len(visible), end + 6)
-				request := Image_Request{item_poster(visible[i]), width, height}
-				testing.expect_value(t, image_wanted(request), expected)
+			for &entry in images {entry.used = false}
+			request_visible_posters(renderer)
+			_ = texture_for(renderer, "/fanart.jpg", 1920, 1080, backdrop = true)
+			_ = texture_for(renderer, "/clearlogo.png", 680, 116)
+			priority, count := image_requests, image_request_count
+			prefetch_posters(renderer)
+			for i in 0 ..< count {testing.expect_value(t, image_requests[i], priority[i])}
+			loaded := 0
+			for request in image_requests[:image_request_count] {
+				if request.path == "/fanart.jpg" || request.path == "/clearlogo.png" {continue}
+				publish_image(renderer, request, surface)
+				loaded += 1
 			}
-			count := image_request_count
-			prefetch_posters(nil)
-			testing.expect_value(t, image_request_count, count)
+			trim_images()
+			if loaded == 0 {break}
+		}
+		image_request_count = 0
+		for i in 0 ..< len(visible) {
+			testing.expect(t, rail_poster(renderer, i) != nil, item_poster(visible[i]))
+		}
+		// Jump straight to the far end: no poster read should start on arrival.
+		selected = len(visible) - 1
+		request_visible_posters(renderer)
+		testing.expect_value(t, image_request_count, 0)
+		if !sample.episodes {
+			handle_key(sdl.K_TAB)
+			assert(tab == .Series && len(visible) == 22)
+			for i in 0 ..< len(visible) {
+				testing.expect(
+					t,
+					rail_poster(renderer, i) != nil,
+					"series posters must be ready before switching tabs",
+				)
+			}
+			testing.expect_value(t, image_request_count, 0)
+			handle_key(sdl.K_TAB)
 		}
 	}
 }

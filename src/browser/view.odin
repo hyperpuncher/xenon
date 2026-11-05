@@ -124,22 +124,55 @@ quality_badge :: proc(value: string) {
 
 rail_start :: proc() -> int {return max(0, selected - 1)}
 
+poster_pixels :: proc() -> (width, height: i32) {
+	w, h := card_size()
+	return max(
+		1,
+		i32(math.ceil((w - 12) * font_scale)),
+	), max(1, i32(math.ceil((h - 12) * font_scale)))
+}
+
+backdrop_pixels :: proc() -> (width, height: i32) {
+	return max(1, i32(math.ceil(1920 * font_scale))), max(1, i32(math.ceil(1080 * font_scale)))
+}
+
 rail_poster :: proc(renderer: ^sdl.Renderer, index: int) -> ^sdl.Texture {
-	return texture_for(
-		renderer,
-		item_poster(visible[index]),
-		series_index >= 0 ? 672 : 450,
-		series_index >= 0 ? 378 : 675,
-	)
+	width, height := poster_pixels()
+	return texture_for(renderer, item_poster(visible[index]), width, height)
+}
+
+request_visible_posters :: proc(renderer: ^sdl.Renderer) {
+	if !async_images || detail || len(visible) == 0 {return}
+	// The selected poster and visible rail must precede backgrounds and logos.
+	_ = rail_poster(renderer, selected)
+	for index in rail_start() ..< rail_end() {_ = rail_poster(renderer, index)}
 }
 
 prefetch_posters :: proc(renderer: ^sdl.Renderer) {
 	if !async_images || detail || len(visible) == 0 {return}
+	width, height := poster_pixels()
+	// Reserve native-size backdrop pixels plus space for the logo and icons.
+	backdrop_w, backdrop_h := backdrop_pixels()
+	reserve := i64(backdrop_w) * i64(backdrop_h) * 4 + 2 * 1024 * 1024
+	capacity := min(240, int(max(0, TEXTURE_BUDGET - reserve) / (i64(width) * i64(height) * 4)))
 	start, end := rail_start(), rail_end()
-	// Visible requests are already queued. Add the nearest offscreen posters last.
-	for offset in 0 ..< 6 {
-		if end + offset < len(visible) {_ = rail_poster(renderer, end + offset)}
-		if start - offset > 0 {_ = rail_poster(renderer, start - offset - 1)}
+	capacity = max(capacity, end - start)
+	first := clamp(start - capacity / 4, 0, max(0, len(visible) - capacity))
+	last := min(len(visible), first + capacity)
+	// Fill the bounded window in batches. Touch cached posters even when the
+	// request batch is full, so trimming cannot evict the window we are loading.
+	for offset in 0 ..< max(last - end, start - first) {
+		if end + offset < last {_ = rail_poster(renderer, end + offset)}
+		if start - offset > first {_ = rail_poster(renderer, start - offset - 1)}
+	}
+	if series_index >= 0 {return}
+	// Use spare space for the other root tab before the user switches to it.
+	remaining := capacity - (last - first)
+	for item in catalog.items {
+		if remaining <= 0 {break}
+		if item.kind == tab || item.kind == .Episode || item.poster_path == "" {continue}
+		_ = texture_for(renderer, item.poster_path, width, height)
+		remaining -= 1
 	}
 }
 
@@ -338,22 +371,14 @@ layout :: proc(renderer: ^sdl.Renderer) {
 							},
 							) {
 								art(texture, image_w, image_h, 16)
-								if texture == nil && series_index < 0 {
-									if clay.UI()(
-									{
-										layout = {
-											sizing = {
-												clay.SizingFixed(card_w - 32),
-												clay.SizingFixed(card_h - 32),
-											},
-										},
-										floating = {
-											attachTo = .Parent,
-											offset = {16, 16},
-											pointerCaptureMode = .Passthrough,
-										},
-									},
-									) {label(catalog.items[visible[i]].title, 0)}
+								if texture == nil {
+									path := item_poster(visible[i])
+									width, height := poster_pixels()
+									if image_wanted(
+										{path, width, height, catalog.artwork[path], false},
+									) {
+										centered_spinner(renderer)
+									}
 								}
 							}
 						}
@@ -408,13 +433,15 @@ open_hero_fade :: proc(renderer: ^sdl.Renderer) -> bool {
 render_hero :: proc(renderer: ^sdl.Renderer) -> bool {
 	if len(visible) == 0 {return true}
 	item := hero_art(catalog.items[visible[selected]])
-	texture := texture_for(renderer, item.fanart_path, 1920, 1080)
-	if texture == nil && async_images && image_wanted({item.fanart_path, 1920, 1080}) {
+	width, height := backdrop_pixels()
+	texture := texture_for(renderer, item.fanart_path, width, height, backdrop = true)
+	if texture == nil &&
+	   async_images &&
+	   image_wanted({item.fanart_path, width, height, catalog.artwork[item.fanart_path], true}) {
 		// Keep only the previous backdrop while the new selection loads.
 		best := -1
 		for entry, i in images {
-			if entry.width == 1920 &&
-			   entry.height == 1080 &&
+			if entry.backdrop &&
 			   entry.texture != nil &&
 			   (best < 0 || entry.stamp > images[best].stamp) {best = i}
 		}
@@ -442,9 +469,10 @@ render_hero :: proc(renderer: ^sdl.Renderer) -> bool {
 draw :: proc(renderer: ^sdl.Renderer) -> bool {
 	if !update_text_scale(renderer) {return false}
 	image_tick += 1
-	image_request_count = 0
+	image_request_count, spinner_visible = 0, false
 	for &entry in images {entry.used = false}
 	defer {trim_images(); free_all(context.temp_allocator)}
+	request_visible_posters(renderer)
 	if !sdl.SetRenderDrawBlendMode(renderer, sdl.BLENDMODE_BLEND) ||
 	   !sdl.SetRenderDrawColor(renderer, 0, 0, 0, 255) ||
 	   !sdl.RenderClear(renderer) ||

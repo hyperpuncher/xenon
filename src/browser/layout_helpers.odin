@@ -7,6 +7,7 @@ import "core:math"
 import sdl "vendor:sdl3"
 
 spinner_texture: ^sdl.Texture
+spinner_visible: bool
 loading: bool
 request_episodes: proc(directory: string) -> bool
 
@@ -50,6 +51,7 @@ tinted_icon :: proc(renderer: ^sdl.Renderer, file: string, color: clay.Color, si
 
 centered_spinner :: proc(renderer: ^sdl.Renderer) {
 	spinner_texture = texture_for(renderer, "app/icons/loader-circle.svg", 96, 96)
+	spinner_visible = spinner_visible || spinner_texture != nil
 	if clay.UI()(
 	{
 		floating = {

@@ -1,5 +1,6 @@
 package browser
 
+import "../library"
 import "core:fmt"
 import "core:os"
 import "core:strings"
@@ -9,12 +10,13 @@ import img "vendor:sdl3/image"
 Image_Request :: struct {
 	path:          string,
 	width, height: i32,
+	version:       library.File_Version,
+	backdrop:      bool,
 }
 MAX_IMAGE_REQUESTS :: 24
 TEXTURE_BUDGET :: 128 * 1024 * 1024
 Cached_Image :: struct {
-	path:          string,
-	width, height: i32,
+	using request: Image_Request,
 	texture:       ^sdl.Texture,
 	used:          bool,
 	stamp:         u64,
@@ -33,7 +35,7 @@ clear_images :: proc() {
 	if player_fade_texture !=
 	   nil {sdl.DestroyTexture(player_fade_texture); player_fade_texture = nil}
 	image_request_count = 0
-	spinner_texture = nil
+	spinner_texture, spinner_visible = nil, false
 }
 
 image_wanted :: proc(request: Image_Request) -> bool {
@@ -41,7 +43,11 @@ image_wanted :: proc(request: Image_Request) -> bool {
 	return false
 }
 
-publish_image :: proc(renderer: ^sdl.Renderer, request: Image_Request, surface: ^sdl.Surface) {
+publish_image :: proc(
+	renderer: ^sdl.Renderer,
+	request: Image_Request,
+	surface: ^sdl.Surface,
+) -> ^sdl.Texture {
 	texture: ^sdl.Texture
 	if surface != nil {
 		start := sdl.GetTicks()
@@ -58,17 +64,22 @@ publish_image :: proc(renderer: ^sdl.Renderer, request: Image_Request, surface: 
 			)
 		}
 	}
-	append(
-		&images,
-		Cached_Image {
-			request.path == "" ? "" : strings.clone(request.path),
-			request.width,
-			request.height,
-			texture,
-			true,
-			image_tick,
-		},
-	)
+	for &entry in images {
+		if entry.path != request.path ||
+		   entry.width != request.width ||
+		   entry.height != request.height {continue}
+		entry.version, entry.backdrop, entry.used, entry.stamp =
+			request.version, request.backdrop, true, image_tick
+		// Keep the last good pixels if the new source cannot be decoded or uploaded.
+		if texture == nil && entry.texture != nil {return entry.texture}
+		if entry.texture != nil {sdl.DestroyTexture(entry.texture)}
+		entry.texture = texture
+		return texture
+	}
+	owned := request
+	owned.path = strings.clone(request.path)
+	append(&images, Cached_Image{owned, texture, true, image_tick})
+	return texture
 }
 
 trim_images :: proc() {
@@ -80,7 +91,7 @@ trim_images :: proc() {
 		for entry, i in images {
 			if entry.used {continue}
 			// Only the displayed backdrop (including its loading fallback) is retained.
-			if entry.width == 1920 && entry.height == 1080 {oldest = i; break}
+			if entry.backdrop {oldest = i; break}
 			if over_budget && (oldest < 0 || entry.stamp < images[oldest].stamp) {oldest = i}
 		}
 		if oldest < 0 {break}
@@ -97,19 +108,28 @@ texture_for :: proc(
 	path: string,
 	width: i32 = 450,
 	height: i32 = 675,
+	backdrop: bool = false,
 ) -> ^sdl.Texture {
 	if path == "" {return nil}
-	for &entry in images {
-		if entry.path == path &&
-		   entry.width == width &&
-		   entry.height ==
-			   height {entry.used = true; entry.stamp = image_tick; return entry.texture}
+	request := Image_Request{path, width, height, catalog.artwork[path], backdrop}
+	previous := -1
+	for &entry, index in images {
+		if entry.path != path || entry.width != width || entry.height != height {continue}
+		if entry.version == request.version {
+			entry.used, entry.stamp = true, image_tick
+			return entry.texture
+		}
+		if entry.texture != nil {previous = index}
 	}
-	request := Image_Request{path, width, height}
 	if async_images && path[0] == '/' {
 		if !image_wanted(request) && image_request_count < MAX_IMAGE_REQUESTS {
 			image_requests[image_request_count] = request
 			image_request_count += 1
+		}
+		// Keep the old pixels visible while a changed source version loads.
+		if previous >= 0 {
+			images[previous].used, images[previous].stamp = true, image_tick
+			return images[previous].texture
 		}
 		return nil
 	}
@@ -127,8 +147,7 @@ texture_for :: proc(
 	}
 	defer if surface != nil {sdl.DestroySurface(surface)}
 	if surface == nil {fmt.eprintln("image:", path, sdl.GetError())}
-	publish_image(renderer, request, surface)
-	return images[len(images) - 1].texture
+	return publish_image(renderer, request, surface)
 }
 
 // This runs on the worker for remote artwork. Only texture upload uses the UI.
