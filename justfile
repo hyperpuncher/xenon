@@ -1,3 +1,7 @@
+export PATH := "node_modules/.bin:" + env_var("PATH")
+
+app_id := `jq -r .id app/tv/appinfo.json`
+
 default:
 	@just --list
 
@@ -64,4 +68,22 @@ tv-build:
 
 # Build and install on the TV without launching the app.
 tv-install device="tv-ssh": tv-build
-	bash -c 'source scripts/tv-env.sh; ares-install -d "$1" build/org.hyperpuncher.xenon_0.1.0_arm.ipk' -- {{quote(device)}}
+	ares-install -d {{quote(device)}} build/org.hyperpuncher.xenon_0.1.0_arm.ipk
+
+# Update only the executable after code changes. Use tv-install for assets or libraries.
+tv-deploy device="tv-ssh": tv-build
+	just tv-stop {{quote(device)}}
+	ares-push -d {{quote(device)}} build/tv-app/xenon /media/developer/apps/usr/palm/applications/{{app_id}}/xenon
+	ares-shell -d {{quote(device)}} -r 'chmod 755 /media/developer/apps/usr/palm/applications/{{app_id}}/xenon'
+
+tv-run device="tv-ssh":
+	ares-launch -d {{quote(device)}} {{app_id}}
+
+tv-stop device="tv-ssh":
+	-ares-launch -d {{quote(device)}} --close {{app_id}}
+	ares-shell -d {{quote(device)}} -r 'for i in 1 2 3 4 5; do if ! pidof xenon >/dev/null; then exit 0; fi; sleep 1; done; exit 1'
+
+tv-logs device="tv-ssh":
+	@mkdir -p build
+	@ares-pull -d {{quote(device)}} /tmp/xenon.log build >/dev/null
+	@tail -n 100 build/xenon.log
