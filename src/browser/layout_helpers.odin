@@ -40,6 +40,29 @@ rating :: proc(renderer: ^sdl.Renderer, value: string) {
 	}
 }
 
+button_background :: proc(active, hovered, held: bool) -> clay.Color {
+	if !active && !hovered && !held {return {}}
+	if !held {return FOCUS}
+	color := MUTED
+	color[3] = FOCUS[3]
+	return color
+}
+
+// The 64x64 rounded icon button used by Settings and Sort.
+icon_button :: proc(renderer: ^sdl.Renderer, id: clay.ElementId, icon: string, active: bool) {
+	hovered, held := clay.PointerOver(id), pressed(id)
+	if clay.UI(id)(
+	{
+		layout = {
+			sizing = {clay.SizingFixed(64), clay.SizingFixed(64)},
+			padding = clay.PaddingAll(12),
+		},
+		backgroundColor = button_background(active, hovered, held),
+		cornerRadius = clay.CornerRadiusAll(22),
+	},
+	) {tinted_icon(renderer, icon, TEXT, 40)}
+}
+
 // Same floating, rotating Lucide indicator as LeanTube.
 // Tint at draw time so one white SVG texture serves every state.
 tinted_icon :: proc(renderer: ^sdl.Renderer, file: string, color: clay.Color, size: f32) {

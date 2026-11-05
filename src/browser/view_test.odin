@@ -184,9 +184,9 @@ browser_navigation_and_artwork_render_without_a_tv :: proc(t: ^testing.T) {
 	defer {
 		delete(catalog.items); catalog = {}
 		delete(visible); visible = nil
-		delete(seasons); seasons = nil; season = -1; season_focused = false
-		selected = 0; series_index = -1; series_selection = 0
-		tab = .Movie; detail = false; tabs_focused = false; running = true
+		delete(seasons); seasons = nil; season = -1
+		selected = 0; series_index = -1
+		tab = .Movie; detail = false; focus = .Grid; running = true
 	}
 	root, err := os.make_directory_temp("/tmp", "xenon-ui-*", context.allocator)
 	assert(err == nil)
@@ -243,7 +243,9 @@ browser_navigation_and_artwork_render_without_a_tv :: proc(t: ^testing.T) {
 	handle_key(sdl.K_ESCAPE)
 	testing.expect(t, !detail && running)
 	handle_key(sdl.K_UP)
+	handle_key(sdl.K_UP)
 	handle_key(sdl.K_RIGHT)
+	handle_key(sdl.K_DOWN)
 	handle_key(sdl.K_DOWN)
 	testing.expect_value(t, tab, .Series)
 	handle_key(sdl.K_RETURN)

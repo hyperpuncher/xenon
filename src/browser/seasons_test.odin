@@ -11,9 +11,9 @@ series_show_seasons_and_ok_plays_the_selected_episode :: proc(t: ^testing.T) {
 		delete(catalog.items); catalog = {}
 		delete(visible); visible = nil
 		delete(seasons); seasons = nil
-		selected = 0; series_index = -1; series_selection = 0
-		season = -1; season_focused = false
-		tab = .Movie; detail = false; tabs_focused = false; running = true
+		selected = 0; series_index = -1
+		season = -1
+		tab = .Movie; detail = false; focus = .Grid; running = true
 		play_enabled = false; play_request = ""; notice = ""
 	}
 	append(&catalog.items, {kind = .Series, title = "Show", directory = "/tv/Show"})
@@ -79,7 +79,7 @@ series_show_seasons_and_ok_plays_the_selected_episode :: proc(t: ^testing.T) {
 	catalog.items[visible[0]].year = ""
 	testing.expect_value(t, season_year(), "")
 	handle_key(sdl.K_RETURN)
-	testing.expect(t, !season_focused && play_request == "")
+	testing.expect(t, focus == .Grid && play_request == "")
 	handle_key(sdl.K_RETURN)
 	testing.expect_value(t, play_request, "/tv/Show/Season 2/Ep.mkv")
 	testing.expect(t, !detail)

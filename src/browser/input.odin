@@ -41,7 +41,7 @@ library_wheel :: proc(event: sdl.MouseWheelEvent) {
 	steps := wheel_steps(event)
 	if steps == 0 {return}
 	selected = clamp(selected + steps, 0, len(visible) - 1)
-	tabs_focused, season_focused = false, false
+	focus = .Grid
 	clay.SetPointerState({-1, -1}, false)
 }
 
@@ -58,25 +58,29 @@ library_pointer :: proc(renderer: ^sdl.Renderer, x, y: f32, down, click: bool) {
 		return
 	}
 	if detail {return}
+	if sort_available() && clay.PointerOver(clay.ID("sort-button")) {
+		cycle_sort()
+		return
+	}
 	for kind in ([]library.Kind{.Movie, .Series}) {
 		if !clay.PointerOver(clay.ID("tab", u32(kind))) {continue}
 		if series_index >= 0 {back()}
-		if tab != kind {tab = kind; selected = 0; refresh_items()}
-		tabs_focused = false
+		select_tab(kind)
+		focus = .Grid
 		return
 	}
 	if series_index >= 0 {
 		for value in seasons {
 			if !clay.PointerOver(clay.ID("season", u32(value))) {continue}
 			choose_season(value)
-			season_focused = false
+			focus = .Grid
 			return
 		}
 	}
 	for i in rail_start() ..< rail_end() {
 		if !clay.PointerOver(clay.ID("card", u32(i))) {continue}
 		selected = i
-		tabs_focused, season_focused = false, false
+		focus = .Grid
 		activate()
 		return
 	}

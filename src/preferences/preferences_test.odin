@@ -32,6 +32,12 @@ settings_round_trip_and_failed_replacement_preserve_the_previous_file :: proc(t:
 	defer delete(path)
 	config, ok := load(path)
 	testing.expect(t, ok && config == DEFAULT)
+	// Existing language-only files must keep their choices and use view defaults.
+	assert(os.write_entire_file(path, `{"audio":["kor","jpn","eng","None","None","None"]}`) == nil)
+	config, ok = load(path)
+	testing.expect(t, ok && config.audio[0] == .kor)
+	testing.expect(t, config.library_tab == .Movies && config.sort == .Alphabetic)
+	config.library_tab, config.sort = .Series, .Last_Played
 	set_language(&config.audio, 0, .kor)
 	set_language(&config.subtitles, 0, .rus)
 	assert(save(path, config))
@@ -64,9 +70,9 @@ invalid_settings_do_not_create_invalid_language_indices :: proc(t: ^testing.T) {
 	defer os.remove_all(root)
 	path := fmt.aprintf("%s/settings.json", root)
 	defer delete(path)
-	for data in ([]string{"{", `{"audio":[999,0,0,0,0,0]}`, `{"audio":["eng","eng","None","None","None","None"]}`}) {
+	for data in ([]string{"{", `{"audio":[999,0,0,0,0,0]}`, `{"audio":["eng","eng","None","None","None","None"]}`, `{"library_tab":99}`, `{"sort":99}`}) {
 		assert(os.write_entire_file(path, data) == nil)
 		config, ok := load(path)
-		testing.expect(t, !ok && config == DEFAULT)
+		testing.expect(t, !ok && config == DEFAULT, data)
 	}
 }

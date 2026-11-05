@@ -8,7 +8,6 @@ import "core:strconv"
 
 seasons: [dynamic]int
 season: int = -1
-season_focused: bool
 
 collect_seasons :: proc() {
 	clear(&seasons)
@@ -61,21 +60,29 @@ season_tabs :: proc() {
 		start := max(0, season_index() - 2)
 		for value in seasons[start:min(start + 5, len(seasons))] {
 			active := value == season
-			hovered := clay.PointerOver(clay.ID("season", u32(value)))
-			if clay.UI(clay.ID("season", u32(value)))(
+			id := clay.ID("season", u32(value))
+			hovered, held := clay.PointerOver(id), pressed(id)
+			if clay.UI(id)(
 			{
 				layout = {padding = clay.PaddingAll(3)},
-				backgroundColor = active && season_focused ? TEXT : clay.Color{},
+				backgroundColor = active && focus == .Season && !hovered ? TEXT : clay.Color{},
 				cornerRadius = clay.CornerRadiusAll(12),
 			},
 			) {
 				if clay.UI()(
 				{
 					layout = {padding = {12, 12, 4, 4}},
-					backgroundColor = active || hovered ? FOCUS : clay.Color{},
+					backgroundColor = button_background(active, hovered, held),
 					cornerRadius = clay.CornerRadiusAll(9),
 				},
-				) {label(value == 0 ? "specials" : fmt.tprintf("season %d", value), 0, active || hovered ? TEXT : MUTED, .None)}
+				) {
+					label(
+						value == 0 ? "specials" : fmt.tprintf("season %d", value),
+						0,
+						active || hovered || held ? TEXT : MUTED,
+						.None,
+					)
+				}
 			}
 		}
 	}

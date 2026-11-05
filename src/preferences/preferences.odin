@@ -115,8 +115,19 @@ LANGUAGES := [Language]Language_Info {
 	.mkd  = {"mkd", "Macedonian", "mk", "mac"},
 }
 Priority :: [6]Language
+Library_Tab :: enum {
+	Movies,
+	Series,
+}
+Sort :: enum {
+	Alphabetic,
+	Newest,
+	Last_Played,
+}
 Config :: struct {
 	audio, subtitles: Priority,
+	library_tab:      Library_Tab,
+	sort:             Sort,
 }
 
 DEFAULT :: Config {
@@ -150,6 +161,8 @@ set_language :: proc(order: ^Priority, row: int, lang: Language) {
 }
 
 valid :: proc(config: Config) -> bool {
+	if config.library_tab != .Movies && config.library_tab != .Series {return false}
+	if config.sort < .Alphabetic || config.sort > .Last_Played {return false}
 	for order in ([]Priority{config.audio, config.subtitles}) {
 		seen: [Language]bool
 		for lang in order {

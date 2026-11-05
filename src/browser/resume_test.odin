@@ -11,9 +11,9 @@ resume_choice_requires_confirmation_and_preserves_library_selection :: proc(t: ^
 	defer {
 		delete(catalog.items); catalog = {}
 		selected = 0; tab = .Movie; detail = false; running = true
-		series_index = -1; series_selection = 0; season = -1
+		series_index = -1; season = -1
 		play_enabled = false; play_request = ""; play_start = 0
-		tabs_focused, season_focused = false, false
+		focus = .Grid
 		resume_lookup = nil; cancel_resume()
 	}
 	append(

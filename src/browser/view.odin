@@ -211,7 +211,7 @@ layout :: proc(renderer: ^sdl.Renderer) {
 						sizing = {clay.SizingFixed(72), clay.SizingFixed(72)},
 						padding = clay.PaddingAll(3),
 					},
-					backgroundColor = focused && tabs_focused ? TEXT : clay.Color{},
+					backgroundColor = focused && focus == .Tabs && !hovered ? TEXT : clay.Color{},
 					cornerRadius = clay.CornerRadiusAll(22),
 				},
 				) {
@@ -221,25 +221,23 @@ layout :: proc(renderer: ^sdl.Renderer) {
 							sizing = {clay.SizingGrow(), clay.SizingGrow()},
 							childAlignment = {x = .Center, y = .Center},
 						},
-						backgroundColor = focused || hovered ? FOCUS : clay.Color{},
+						backgroundColor = button_background(
+							focused,
+							hovered,
+							pressed(clay.ID("tab", u32(kind))),
+						),
 						cornerRadius = clay.CornerRadiusAll(19),
 					},
 					) {art(texture, 42, 42)}
 				}
 			}
 			if clay.UI()({layout = {sizing = {clay.SizingGrow(), clay.SizingFit()}}}) {}
-			id := clay.ID("settings-button")
-			hovered, held := clay.PointerOver(id), pressed(id)
-			if clay.UI(id)(
-			{
-				layout = {
-					sizing = {clay.SizingFixed(64), clay.SizingFixed(64)},
-					padding = clay.PaddingAll(12),
-				},
-				backgroundColor = held ? MUTED : (settings_focused || hovered ? FOCUS : clay.Color{}),
-				cornerRadius = clay.CornerRadiusAll(22),
-			},
-			) {tinted_icon(renderer, "app/icons/settings.svg", TEXT, 40)}
+			icon_button(
+				renderer,
+				clay.ID("settings-button"),
+				"app/icons/settings.svg",
+				focus == .Settings,
+			)
 		}
 		if len(visible) == 0 {
 			if loading {centered_spinner(renderer)} else {label(notice != "" ? notice : "no items in this view", 1, MUTED)}
@@ -305,10 +303,10 @@ layout :: proc(renderer: ^sdl.Renderer) {
 			return
 		}
 		if notice != "" {label(notice, 0, MUTED)}
-		if clay.UI()(
+		if clay.UI(clay.ID("library-summary"))(
 		{
 			layout = {
-				sizing = {clay.SizingGrow(), clay.SizingFixed(42)},
+				sizing = {clay.SizingGrow(), clay.SizingFixed(series_index < 0 ? 64 : 42)},
 				childGap = 24,
 				childAlignment = {y = .Center},
 			},
@@ -317,7 +315,15 @@ layout :: proc(renderer: ^sdl.Renderer) {
 			if series_index >= 0 {
 				season_tabs()
 				label(count_label(), 0, MUTED)
-			} else {label(count_label(), 1, MUTED)}
+			} else {
+				icon_button(
+					renderer,
+					clay.ID("sort-button"),
+					SORT_ICONS[preferences.sort],
+					focus == .Sort,
+				)
+				label(count_label(), 1, MUTED)
+			}
 		}
 		card_w, card_h := card_size()
 		rail_h := card_h + 18 + (series_index >= 0 ? 80 : 0)
@@ -366,7 +372,7 @@ layout :: proc(renderer: ^sdl.Renderer) {
 							if clay.UI(clay.ID("card-frame", u32(i)))(
 							{
 								layout = {padding = clay.PaddingAll(6)},
-								backgroundColor = i == selected && !tabs_focused && !season_focused ? TEXT : (clay.PointerOver(clay.ID("card", u32(i))) ? MUTED : clay.Color{}),
+								backgroundColor = i == selected && focus == .Grid ? TEXT : (clay.PointerOver(clay.ID("card", u32(i))) ? MUTED : clay.Color{}),
 								cornerRadius = clay.CornerRadiusAll(22),
 							},
 							) {

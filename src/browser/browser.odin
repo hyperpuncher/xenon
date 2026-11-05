@@ -10,14 +10,29 @@ catalog: library.Catalog
 visible: [dynamic]int
 selected: int
 series_index: int = -1
-series_selection: int
 tab: library.Kind = .Movie
 detail: bool
-tabs_focused: bool
+Focus :: enum {
+	Grid,
+	Tabs,
+	Sort,
+	Settings,
+	Season,
+}
+focus: Focus
 running := true
 layout_failed: bool
 
-refresh_items :: proc() {
+position_of :: proc(index: int) -> int {
+	for value, position in visible {if value == index {return position}}
+	return -1
+}
+
+// The sort control only exists above the film and show rails.
+sort_available :: proc() -> bool {return series_index < 0 && !detail && len(visible) > 0}
+
+// Keep the item at keep, when it is still visible, instead of its position.
+refresh_items :: proc(keep := -1) {
 	collect_seasons()
 	clear(&visible)
 	for item, i in catalog.items {
@@ -32,8 +47,9 @@ refresh_items :: proc() {
 			if x.season != y.season {return x.season < y.season}
 			return x.episode < y.episode
 		})
-	}
+	} else {sort_visible()}
 	selected = clamp(selected, 0, max(0, len(visible) - 1))
+	if position := position_of(keep); position >= 0 {selected = position}
 }
 
 // The owner keeps the previous catalog alive until borrowed worker paths are released.
@@ -51,9 +67,8 @@ activate :: proc() {
 	if len(visible) == 0 {return}
 	index := visible[selected]
 	if catalog.items[index].kind == .Series {
-		series_selection = selected
 		series_index = index
-		season, season_focused = -1, false
+		season, focus = -1, .Grid
 		selected = 0
 		if request_episodes != nil {loading = !request_episodes(catalog.items[index].directory)}
 		refresh_items()
@@ -66,10 +81,10 @@ back :: proc() {
 	if detail {detail = false; return}
 	if series_index >= 0 {
 		loading = false
+		parent := series_index
 		series_index = -1
-		season, season_focused = -1, false
-		selected = series_selection
-		refresh_items()
+		season, focus = -1, .Grid
+		refresh_items(parent)
 		return
 	}
 	running = false
@@ -84,40 +99,62 @@ handle_key :: proc(key: sdl.Keycode, repeated: bool = false) {
 	if settings_open {settings_key(key, repeated); return}
 	if resume.path != "" {resume_key(key); return}
 	if key == sdl.K_S || key == sdl.K_COMMA {if !repeated {open_settings()}; return}
-	if settings_focused {
-		if key == sdl.K_RETURN || key == sdl.K_KP_ENTER {open_settings(); return}
-		if key == sdl.K_LEFT {settings_focused, tabs_focused = false, true; return}
-		if key == sdl.K_DOWN {settings_focused = false; return}
-		if key == sdl.K_RIGHT || key == sdl.K_UP {return}
+	// A focused control owns the key until it is left.
+	if focus == .Sort {
+		switch key {
+		case sdl.K_RETURN, sdl.K_KP_ENTER:
+			cycle_sort()
+		case sdl.K_UP:
+			focus = .Tabs
+		case sdl.K_DOWN, sdl.K_ESCAPE, sdl.K_AC_BACK:
+			focus = .Grid
+		}
+		return
+	}
+	if focus == .Settings {
+		switch key {
+		case sdl.K_RETURN, sdl.K_KP_ENTER:
+			open_settings()
+		case sdl.K_LEFT:
+			focus = .Tabs
+		case sdl.K_DOWN, sdl.K_ESCAPE, sdl.K_AC_BACK:
+			focus = sort_available() ? .Sort : .Grid
+		}
+		return
 	}
 	switch key {
 	case sdl.K_ESCAPE, sdl.K_AC_BACK:
 		back()
 	case sdl.K_TAB:
-		if detail || series_index >= 0 {return}
-		tab = tab == .Movie ? .Series : .Movie
-		selected = 0
-		refresh_items()
+		if repeated || detail || series_index >= 0 {return}
+		focus = .Grid
+		select_tab(tab == .Movie ? .Series : .Movie)
 	case sdl.K_RETURN, sdl.K_KP_ENTER:
-		if season_focused {season_focused = false} else if tabs_focused {tabs_focused = false} else if !detail {activate()} else if play_enabled && len(visible) > 0 {request_play()}
+		if focus == .Season || focus == .Tabs {
+			focus = .Grid
+			return
+		}
+		if !detail {activate()} else if play_enabled && len(visible) > 0 {request_play()}
 	case sdl.K_LEFT, sdl.K_RIGHT:
 		if detail {return}
-		if season_focused && len(seasons) > 0 {
+		if focus == .Season && len(seasons) > 0 {
 			index := clamp(season_index() + (key == sdl.K_LEFT ? -1 : 1), 0, len(seasons) - 1)
 			choose_season(seasons[index])
-		} else if tabs_focused {
-			if key == sdl.K_RIGHT &&
-			   tab == .Series {settings_focused, tabs_focused = true, false; return}
-			tab = key == sdl.K_LEFT ? .Movie : .Series
-			selected = 0
-			refresh_items()
+		} else if focus == .Tabs {
+			if key == sdl.K_RIGHT && tab == .Series {focus = .Settings; return}
+			select_tab(key == sdl.K_LEFT ? .Movie : .Series)
 		} else {
 			selected = clamp(selected + (key == sdl.K_LEFT ? -1 : 1), 0, max(0, len(visible) - 1))
 		}
 	case sdl.K_UP:
-		if !detail {if series_index < 0 {tabs_focused = true} else {season_focused = true}}
+		if detail {return}
+		if series_index >= 0 {
+			focus = .Season
+			return
+		}
+		if focus != .Tabs {focus = sort_available() ? .Sort : .Tabs}
 	case sdl.K_DOWN:
-		tabs_focused, season_focused = false, false
+		focus = focus == .Tabs && sort_available() ? .Sort : .Grid
 	}
 }
 

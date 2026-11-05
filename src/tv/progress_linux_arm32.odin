@@ -55,6 +55,13 @@ save_playback_progress :: proc() {
 		played_at = time.to_unix_nanoseconds(time.now())
 	}
 	progress.record(&watch_store, watch_source, watch_position, finished, played_at)
+	if played_at > 0 &&
+	   ui.preferences.sort == .Last_Played &&
+	   ui.series_index < 0 &&
+	   len(ui.visible) > 0 {
+		ui.refresh_items(ui.visible[ui.selected])
+		library_dirty = true
+	}
 	if !progress.save(
 		&watch_store,
 		watch_path,

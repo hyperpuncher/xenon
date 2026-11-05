@@ -43,9 +43,9 @@ point_at :: proc(t: ^testing.T, renderer: ^sdl.Renderer, id: clay.ElementId, cli
 library_pointer_and_wheel_navigation :: proc(t: ^testing.T) {
 	defer {
 		delete(catalog.items); catalog = {}
-		selected = 0; series_index = -1; series_selection = 0
-		tab = .Movie; detail = false; tabs_focused = false
-		season = -1; season_focused = false; loading = false
+		selected = 0; series_index = -1
+		tab = .Movie; detail = false; focus = .Grid
+		season = -1; loading = false
 		play_enabled = false; play_request = ""
 	}
 	append(
@@ -116,10 +116,10 @@ library_pointer_and_wheel_navigation :: proc(t: ^testing.T) {
 	_ = set_pointer(renderer, -1, -1, false)
 
 	// Wheel input moves the rail, not the tabs, seasons, or playback.
-	tabs_focused, season_focused = true, true
+	focus = .Season
 	library_wheel({integer_y = -1})
 	testing.expect_value(t, selected, 1)
-	testing.expect(t, !tabs_focused && !season_focused)
+	testing.expect(t, focus == .Grid)
 	library_wheel({integer_y = -100})
 	testing.expect_value(t, selected, 1)
 	library_wheel({integer_y = 100})

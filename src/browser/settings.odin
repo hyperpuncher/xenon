@@ -7,41 +7,47 @@ import "core:strings"
 import sdl "vendor:sdl3"
 
 preferences := pref.DEFAULT
-settings_open, settings_focused, settings_dirty: bool
+settings_open, settings_dirty: bool
 settings_row: int
 settings_error, settings_path: string
 save_settings: proc(config: pref.Config) -> bool
 
 load_settings :: proc() {
 	directory := sdl.GetPrefPath("hyperpuncher", "xenon")
-	if directory == nil {fmt.eprintln("language settings unavailable:", sdl.GetError()); return}
+	if directory == nil {fmt.eprintln("settings unavailable:", sdl.GetError()); return}
 	defer sdl.free(rawptr(directory))
 	settings_path = strings.concatenate({string(cstring(directory)), "settings.json"})
 	ok: bool
 	preferences, ok = pref.load(settings_path)
-	if !ok {fmt.eprintln("invalid language settings; using defaults")}
+	if !ok {fmt.eprintln("invalid settings; using defaults")}
 	save_settings = proc(config: pref.Config) -> bool {return pref.save(settings_path, config)}
+	restore_library_view()
+}
+
+write_settings :: proc() -> bool {
+	if settings_dirty && save_settings != nil && !save_settings(preferences) {
+		settings_error = "Could not save settings; press Back to retry"
+		return false
+	}
+	settings_dirty, settings_error = false, ""
+	if notice == LIBRARY_SAVE_ERROR {notice = ""}
+	return true
 }
 
 close_settings_store :: proc() {
-	if settings_dirty &&
-	   save_settings != nil &&
-	   !save_settings(preferences) {fmt.eprintln("cannot save language settings")}
+	if !write_settings() {fmt.eprintln("cannot save settings")}
 	delete(settings_path); settings_path = ""
 	save_settings = nil
 	preferences = pref.DEFAULT
-	settings_open, settings_focused, settings_dirty = false, false, false
+	settings_open, settings_dirty, focus = false, false, .Grid
 	settings_row, settings_error = 0, ""
 }
 
 open_settings :: proc() {settings_open, settings_row, settings_error = true, 0, ""}
 
 finish_settings :: proc() {
-	if settings_dirty && save_settings != nil && !save_settings(preferences) {
-		settings_error = "Could not save settings; press Back to retry"
-		return
-	}
-	settings_open, settings_focused, settings_dirty = false, false, false
+	if !write_settings() {return}
+	settings_open, focus = false, .Grid
 }
 
 cycle_setting :: proc(row, step: int) {
@@ -111,7 +117,7 @@ setting_row :: proc(renderer: ^sdl.Renderer, column, index, row: int) {
 					sizing = {clay.SizingFixed(40), clay.SizingFixed(40)},
 					padding = clay.PaddingAll(8),
 				},
-				backgroundColor = held ? MUTED : (hovered || active && settings_focused ? FOCUS : clay.Color{}),
+				backgroundColor = button_background(active && focus == .Settings, hovered, held),
 				cornerRadius = clay.CornerRadiusAll(10),
 			},
 			) {tinted_icon(renderer, step < 0 ? "app/icons/chevron-left.svg" : "app/icons/chevron-right.svg", hovered || held ? TEXT : MUTED, 24)}
@@ -168,7 +174,7 @@ settings_dialog :: proc(renderer: ^sdl.Renderer) {
 						sizing = {clay.SizingFixed(44), clay.SizingFixed(44)},
 						padding = clay.PaddingAll(10),
 					},
-					backgroundColor = held ? MUTED : (hovered ? FOCUS : clay.Color{}),
+					backgroundColor = button_background(false, hovered, held),
 					cornerRadius = clay.CornerRadiusAll(12),
 				},
 				) {tinted_icon(renderer, "app/icons/x.svg", hovered || held ? TEXT : MUTED, 24)}
