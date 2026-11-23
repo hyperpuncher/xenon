@@ -22,6 +22,14 @@ check: clay
 build: clay
 	odin build src -vet -out:build/xenon
 
+# cross-compile xenon for odroid-n2 (linux_arm64)
+build-odroid:
+	./scripts/build-odroid.sh
+
+# deploy xenon + desktop entry + icon to odroid-n2
+deploy-odroid target="odroid": build-odroid
+	./scripts/deploy-odroid.sh {{quote(target)}}
+
 # Preview the mounted library. Does not access the TV.
 dev root:
 	just build

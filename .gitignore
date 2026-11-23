@@ -2,4 +2,5 @@ build/
 .cache/
 node_modules/
 vendor/clay/linux/*.a
+vendor/clay/linux-arm64/*.a
 app/tv/library.json

@@ -137,7 +137,12 @@ texture_for :: proc(
 	defer delete(name)
 	surface: ^sdl.Surface
 	if strings.has_suffix(path, ".svg") {
-		io := sdl.IOFromFile(name, "rb")
+		io: ^sdl.IOStream
+		if data := embedded_icon(path); len(data) > 0 {
+			io = sdl.IOFromConstMem(raw_data(data), uint(len(data)))
+		} else {
+			io = sdl.IOFromFile(name, "rb")
+		}
 		if io != nil {surface = img.LoadSizedSVG_IO(io, width, height); _ = sdl.CloseIO(io)}
 		surface = prepare_image(surface, request)
 	} else {

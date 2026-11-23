@@ -11,24 +11,32 @@ import "core:strings"
 import sdl "vendor:sdl3"
 import ttf "vendor:sdl3/ttf"
 
+GEIST_TTF :: #load("../../app/fonts/Geist.ttf")
+
 FONT_SIZES := [3]u16{26, 32, 76}
 fonts: [3]^ttf.Font
 text_engine: ^ttf.TextEngine
 
 open_font :: proc(style: int) -> ^ttf.Font {
 	size := f32(FONT_SIZES[style]) * font_scale
-	if style != 2 {return ttf.OpenFont("app/fonts/Geist.ttf", size)}
+	io := sdl.IOFromConstMem(raw_data(GEIST_TTF), len(GEIST_TTF))
+	if io == nil {return nil}
+	if style != 2 {return ttf.OpenFontIO(io, true, size)}
 	properties := sdl.CreateProperties()
-	if properties == 0 {return nil}
+	if properties == 0 {_ = sdl.CloseIO(io); return nil}
 	defer sdl.DestroyProperties(properties)
 	// Geist's sixth named instance is SemiBold (600), as used in leantube.
-	if !sdl.SetStringProperty(
-		   properties,
-		   ttf.PROP_FONT_CREATE_FILENAME_STRING,
-		   "app/fonts/Geist.ttf",
-	   ) ||
+	if !sdl.SetPointerProperty(properties, ttf.PROP_FONT_CREATE_IOSTREAM_POINTER, io) ||
+	   !sdl.SetBooleanProperty(
+			   properties,
+			   ttf.PROP_FONT_CREATE_IOSTREAM_AUTOCLOSE_BOOLEAN,
+			   true,
+		   ) ||
 	   !sdl.SetFloatProperty(properties, ttf.PROP_FONT_CREATE_SIZE_FLOAT, size) ||
-	   !sdl.SetNumberProperty(properties, ttf.PROP_FONT_CREATE_FACE_NUMBER, 6 << 16) {return nil}
+	   !sdl.SetNumberProperty(properties, ttf.PROP_FONT_CREATE_FACE_NUMBER, 6 << 16) {
+		_ = sdl.CloseIO(io)
+		return nil
+	}
 	return ttf.OpenFontWithProperties(properties)
 }
 TEXT :: clay.Color{236, 236, 236, 255}

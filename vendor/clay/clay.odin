@@ -7,8 +7,10 @@ when ODIN_OS == .Linux && ODIN_ARCH == .arm32 {
 	foreign import Clay "system:clay"
 } else when ODIN_OS == .Linux && ODIN_ARCH == .amd64 {
 	foreign import Clay "linux/clay.a"
+} else when ODIN_OS == .Linux && ODIN_ARCH == .arm64 {
+	foreign import Clay "linux-arm64/clay.a"
 } else {
-	#panic("LeanTube targets Linux x86-64 development and B9 ARM32")
+	#panic("unsupported target for Clay")
 }
 
 String :: struct {

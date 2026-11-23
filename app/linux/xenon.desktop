@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=xenon
+Comment=NFS cinema library and HDR10 player
+Exec=/home/alarm/.local/bin/xenon
+Icon=xenon
+Terminal=false
+Categories=AudioVideo;Video;Player;
