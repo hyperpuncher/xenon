@@ -105,6 +105,7 @@ run_app :: proc(config_path: string = "") -> bool {
 				ui.library_wheel(event.wheel)
 				dirty = true
 			case .MOUSE_MOTION:
+				if event.motion.xrel == 0 && event.motion.yrel == 0 {break}
 				_ = sdl.ShowCursor()
 				ui.library_pointer(
 					renderer,
