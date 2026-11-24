@@ -7,6 +7,7 @@ import pref "../preferences"
 import "base:runtime"
 import "core:c"
 import "core:fmt"
+import "core:math"
 import "core:os"
 import "core:strings"
 import "core:sys/posix"
@@ -202,35 +203,9 @@ nfs_cb_close :: proc "c" (cookie: rawptr) {
 }
 
 @(private)
-run_chvt :: proc(vt: cstring) {
-	pid := posix.fork()
-	if pid == 0 {
-		argv := [?]cstring{"sudo", "-n", "/usr/bin/chvt", vt, nil}
-		posix.execvp("sudo", raw_data(argv[:]))
-		posix._exit(127)
-	}
-	if pid > 0 {
-		status: c.int
-		_ = posix.waitpid(pid, &status, {})
-	}
-}
-
-@(private)
-send_cec_key :: proc(ui_cmd: cstring) {
-	pid := posix.fork()
-	if pid == 0 {
-		cmd := fmt.ctprintf("ui-cmd=%s", ui_cmd)
-		argv := [?]cstring {
-			"cec-ctl",
-			"--to",
-			"5",
-			"--user-control-pressed",
-			cmd,
-			"--user-control-released",
-			nil,
-		}
-		posix.execvp("cec-ctl", raw_data(argv[:]))
-		posix._exit(127)
+run_chvt :: proc(vt: string) {
+	if p, err := os.process_start({command = {"sudo", "-n", "/usr/bin/chvt", vt}}); err == nil {
+		_, _ = os.process_wait(p)
 	}
 }
 
@@ -352,11 +327,11 @@ populate_tracks :: proc(mpv: ^MPV_Handle) {
 @(private)
 evdev_to_sdl :: proc(code: u16) -> sdl.Keycode {
 	switch code {
-	case KEY_ESC, KEY_BACKSPACE, KEY_BACK, KEY_EXIT:
+	case KEY_ESC, KEY_BACKSPACE, KEY_BACK, KEY_EXIT, BTN_RIGHT:
 		return sdl.K_ESCAPE
 	case KEY_STOP, KEY_STOPCD, KEY_Q:
 		return sdl.K_MEDIA_STOP
-	case KEY_ENTER, KEY_KPENTER:
+	case KEY_ENTER, KEY_KPENTER, KEY_OK:
 		return sdl.K_RETURN
 	case KEY_SPACE, KEY_PLAYPAUSE, KEY_PLAY, KEY_PAUSE:
 		return sdl.K_SPACE
@@ -392,8 +367,10 @@ push_osd_overlay :: proc(mpv: ^MPV_Handle, ov: ^ui.Overlay_State, view: ui.Playe
 	osd_w, osd_h: i64
 	_ = mpv_get_property(mpv, "osd-width", .INT64, &osd_w)
 	_ = mpv_get_property(mpv, "osd-height", .INT64, &osd_h)
-	if osd_w <= 0 || osd_h <= 0 {osd_w, osd_h = 1920, 1080}
+	if osd_w <= 0 || osd_h <= 0 {osd_w, osd_h = i64(ov.surface.w), i64(ov.surface.h)}
 
+	sw_str := fmt.ctprintf("%d", ov.surface.w)
+	sh_str := fmt.ctprintf("%d", ov.surface.h)
 	stride_str := fmt.ctprintf("%d", ov.surface.pitch)
 	dw_str := fmt.ctprintf("%d", osd_w)
 	dh_str := fmt.ctprintf("%d", osd_h)
@@ -406,8 +383,8 @@ push_osd_overlay :: proc(mpv: ^MPV_Handle, ov: ^ui.Overlay_State, view: ui.Playe
 		OSD_SHM_PATH,
 		"0",
 		"bgra",
-		"1920",
-		"1080",
+		sw_str,
+		sh_str,
 		stride_str,
 		dw_str,
 		dh_str,
@@ -415,16 +392,26 @@ push_osd_overlay :: proc(mpv: ^MPV_Handle, ov: ^ui.Overlay_State, view: ui.Playe
 }
 
 @(private)
-pick_drm_mode :: proc(fps: f64) -> cstring {
-	if fps <= 0 {return "3840x2160@23.98"}
-	if fps < 23.99 {return "3840x2160@23.98"}
-	if fps < 24.5 {return "3840x2160@24"}
-	if fps < 27.5 {return "3840x2160@25"}
-	if fps < 29.99 {return "3840x2160@29.97"}
-	if fps < 40.0 {return "3840x2160@30"}
-	if fps < 55.0 {return "3840x2160@50"}
-	if fps < 59.97 {return "3840x2160@59.94"}
-	return "3840x2160@60"
+display_native_size :: proc() -> (w, h: i32) {
+	if mode := sdl.GetDesktopDisplayMode(sdl.GetPrimaryDisplay());
+	   mode != nil && mode.w > 0 && mode.h > 0 {
+		d := mode.pixel_density > 0 ? mode.pixel_density : 1
+		return i32(math.round(f32(mode.w) * d)), i32(math.round(f32(mode.h) * d))
+	}
+	return 1920, 1080
+}
+
+@(private)
+pick_drm_rate :: proc(fps: f64) -> string {
+	if fps <= 0 {return "23.98"}
+	if fps < 23.99 {return "23.98"}
+	if fps < 24.5 {return "24"}
+	if fps < 27.5 {return "25"}
+	if fps < 29.99 {return "29.97"}
+	if fps < 40.0 {return "30"}
+	if fps < 55.0 {return "50"}
+	if fps < 59.97 {return "59.94"}
+	return "60"
 }
 
 @(private)
@@ -476,17 +463,24 @@ play_platform :: proc(req: Request) -> Result {
 	url_cstr := strings.clone_to_cstring(req.url)
 	defer delete(url_cstr)
 
-	drm_mode: cstring = "3840x2160@23.98"
+	disp_w, disp_h := display_native_size()
+	drm_mode_str: string
+	defer delete(drm_mode_str)
+	drm_mode: cstring = "preferred"
 	is_pq := false
 	if kms {
+		_ = posix.setenv("MPV_NO_DOVI_EL", "1", true)
 		fps: f64
 		fps, is_pq = probe_video(url_cstr)
-		drm_mode = pick_drm_mode(fps)
+		drm_mode_str = fmt.aprintf("%dx%d@%s", disp_w, disp_h, pick_drm_rate(fps))
+		drm_mode = strings.clone_to_cstring(drm_mode_str)
 		run_chvt("7")
 		time.sleep(60 * time.Millisecond)
 	}
+	defer if drm_mode_str != "" {delete(drm_mode)}
 	defer if kms {
 		_ = posix.unsetenv("MPV_DRM_HDR10")
+		_ = posix.unsetenv("MPV_NO_DOVI_EL")
 		run_chvt("1")
 	}
 
@@ -505,10 +499,11 @@ play_platform :: proc(req: Request) -> Result {
 	_ = mpv_set_option_string(mpv, "sub-font", "Rubik Medium")
 	_ = mpv_set_option_string(mpv, "sub-font-size", "45")
 	_ = mpv_set_option_string(mpv, "sub-color", "#FFCC00")
-	_ = mpv_set_option_string(mpv, "sub-blur", "0.2")
+	_ = mpv_set_option_string(mpv, "sub-blur", "0.1")
 	_ = mpv_set_option_string(mpv, "sub-border-size", "0")
 	_ = mpv_set_option_string(mpv, "sub-border-color", "0.0/0.0/0.0/0.6")
-	_ = mpv_set_option_string(mpv, "sub-filter-sdh", "no")
+	_ = mpv_set_option_string(mpv, "sub-filter-sdh", "yes")
+	_ = mpv_set_option_string(mpv, "sub-filter-sdh-harder", "yes")
 	_ = mpv_set_option_string(mpv, "sub-pos", "97.5")
 	_ = mpv_set_option_string(mpv, "sub-line-spacing", "-12")
 	_ = mpv_set_option_string(mpv, "sub-shadow-color", "0.0/0.0/0.0/0.6")
@@ -538,8 +533,8 @@ play_platform :: proc(req: Request) -> Result {
 		_ = mpv_set_option_string(mpv, "sid", "no")
 	}
 	_ = mpv_set_option_string(mpv, "cache", "yes")
-	_ = mpv_set_option_string(mpv, "demuxer-max-bytes", "150MiB")
-	_ = mpv_set_option_string(mpv, "demuxer-readahead-secs", "20")
+	_ = mpv_set_option_string(mpv, "demuxer-max-bytes", "256MiB")
+	_ = mpv_set_option_string(mpv, "demuxer-readahead-secs", "30")
 
 	if kms {
 		_ = mpv_set_option_string(mpv, "vo", "gpu")
@@ -579,7 +574,7 @@ play_platform :: proc(req: Request) -> Result {
 
 	ov: ui.Overlay_State
 	ov_ok := false
-	if kms {ov, ov_ok = ui.overlay_begin()}
+	if kms {ov, ov_ok = ui.overlay_begin(disp_w, disp_h)}
 	defer if ov_ok {
 		ui.clear_track_menu(&ui.audio_menu)
 		ui.clear_track_menu(&ui.subtitle_menu)
@@ -603,21 +598,10 @@ play_platform :: proc(req: Request) -> Result {
 		now := sdl.GetTicks()
 
 		if kms {
-			status: c.int
-			for posix.waitpid(-1, &status, {.NOHANG}) > 0 {}
 			keys: [16]u16
 			count := evdev_poll(&evdev, keys[:])
 			for i in 0 ..< count {
 				switch keys[i] {
-				case KEY_VOLUMEUP:
-					send_cec_key("volume-up")
-					continue
-				case KEY_VOLUMEDOWN:
-					send_cec_key("volume-down")
-					continue
-				case KEY_MUTE:
-					send_cec_key("mute")
-					continue
 				}
 				key := evdev_to_sdl(keys[i])
 				if key == 0 {continue}

@@ -18,8 +18,8 @@ Overlay_State :: struct {
 	saved_async:     bool,
 }
 
-overlay_begin :: proc() -> (ov: Overlay_State, ok: bool) {
-	ov.surface = sdl.CreateSurface(1920, 1080, .BGRA32)
+overlay_begin :: proc(w, h: i32) -> (ov: Overlay_State, ok: bool) {
+	ov.surface = sdl.CreateSurface(w, h, .BGRA32)
 	if ov.surface == nil {return ov, false}
 	ov.renderer = sdl.CreateSoftwareRenderer(ov.surface)
 	if ov.renderer == nil {
