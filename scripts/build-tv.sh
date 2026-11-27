@@ -6,7 +6,7 @@ source scripts/tv-env.sh
 subtitle_libs="$WEBOS_TOOLCHAIN/subtitles/install"
 # Start with an empty package so removed dependencies cannot remain in it.
 if [[ -d build/tv-app ]]; then trash -- build/tv-app; fi
-mkdir -p build/tv build/tv-app/lib build/tv-app/licenses build/tv-app/app
+mkdir -p build/tv build/tv-app/lib build/tv-app/licenses
 "$cc" -c src/native/clay.c -std=c11 -O2 "${cpu[@]}" -o build/tv/clay.o
 "$compiler" build src/tv -target:linux_arm32 -microarch:cortex-a9 -build-mode:obj \
 	-use-single-module -out:build/tv/xenon.o -o:speed -debug -vet
@@ -19,8 +19,8 @@ read -r -a libs <<<"$("$sdk/bin/pkg-config" --libs luna-service2 glib-2.0 waylan
 	-lplayerAPIs_C -lturbojpeg -l:libSDL3.so.0 -l:libSDL3_image.so.0 -l:libSDL3_ttf.so.0 -lAcbAPI "${libs[@]}" -lm -lpthread -ldl -lrt -latomic \
 	-Wl,--exclude-libs,ALL -Wl,-rpath-link,"$sysroot/usr/lib" -Wl,--allow-shlib-undefined \
 	-Wl,--disable-new-dtags,-rpath,'$ORIGIN/lib' -o build/tv-app/xenon
-cp app/tv/appinfo.json app/tv/icon.png app/tv/library.json build/tv-app/
-cp -a app/fonts app/icons build/tv-app/app/
+cp app/tv/appinfo.json app/tv/library.json build/tv-app/
+rsvg-convert -w 80 -h 80 app/icon.svg -o build/tv-app/icon.png
 cp app/fonts/OFL.txt build/tv-app/licenses/Geist.txt
 cp app/fonts/Rubik-OFL.txt build/tv-app/licenses/Rubik.txt
 cp -a "$subtitle_libs/share/licenses/." build/tv-app/licenses/
@@ -37,6 +37,5 @@ cp -a "$platform/licenses/." build/tv-app/licenses/
 cp vendor/starfish/LICENSE.txt build/tv-app/licenses/Starfish.txt
 cp vendor/starfish/GPL-3.0.txt build/tv-app/licenses/
 cp app/icons/LICENSE build/tv-app/licenses/Lucide.txt
-cp vendor/leantube/LICENSE build/tv-app/licenses/leantube.txt
 cp .cache/libnfs/LICENCE-LGPL-2.1.txt build/tv-app/licenses/libnfs.txt
 ares-package build/tv-app -o build

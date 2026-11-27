@@ -22,12 +22,12 @@ check: clay
 build: clay
 	odin build src -vet -out:build/xenon
 
-# cross-compile xenon for odroid-n2 (linux_arm64)
-build-odroid:
+# Cross-compile xenon for ODROID-N2 (linux_arm64).
+odroid-build:
 	./scripts/build-odroid.sh
 
-# deploy xenon + desktop entry + icon to odroid-n2
-deploy-odroid target="odroid": build-odroid
+# Build and deploy xenon to ODROID-N2.
+odroid-deploy target="odroid": odroid-build
 	./scripts/deploy-odroid.sh {{quote(target)}}
 
 # Preview the mounted library. Does not access the TV.
@@ -75,14 +75,8 @@ tv-build:
 	bash scripts/build-tv.sh
 
 # Build and install on the TV without launching the app.
-tv-install device="tv-ssh": tv-build
-	ares-install -d {{quote(device)}} build/org.hyperpuncher.xenon_0.1.0_arm.ipk
-
-# Update only the executable after code changes. Use tv-install for assets or libraries.
 tv-deploy device="tv-ssh": tv-build
-	just tv-stop {{quote(device)}}
-	ares-push -d {{quote(device)}} build/tv-app/xenon /media/developer/apps/usr/palm/applications/{{app_id}}/xenon
-	ares-shell -d {{quote(device)}} -r 'chmod 755 /media/developer/apps/usr/palm/applications/{{app_id}}/xenon'
+	ares-install -d {{quote(device)}} build/org.hyperpuncher.xenon_0.1.0_arm.ipk
 
 tv-run device="tv-ssh":
 	ares-launch -d {{quote(device)}} {{app_id}}

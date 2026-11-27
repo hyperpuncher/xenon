@@ -3,8 +3,9 @@ package subtitles
 import "core:c"
 import "core:fmt"
 import "core:math"
-import "core:os"
 import sdl "vendor:sdl3"
+
+RUBIK_TTF :: #load("../../app/fonts/Rubik-Medium.ttf")
 
 // mpv defaults plus the user subtitle settings. ASS keeps authored styles.
 SRT_HEADER: string : `[Script Info]
@@ -31,14 +32,14 @@ Renderer :: struct {
 
 open :: proc(r: ^Renderer, header: []u8, plain: bool, width, height: i32) -> bool {
 	close(r)
-	if !os.exists("app/fonts/Rubik-Medium.ttf") {return false}
 	r.library = library_init()
 	if r.library == nil {return false}
 	set_extract_fonts(r.library, 0)
+	add_font(r.library, "Rubik-Medium.ttf", raw_data(RUBIK_TTF), c.int(len(RUBIK_TTF)))
 	r.renderer = renderer_init(r.library)
 	r.track = new_track(r.library)
 	if r.renderer == nil || r.track == nil {close(r); return false}
-	set_fonts(r.renderer, "app/fonts/Rubik-Medium.ttf", "Rubik Medium", 0, nil, 0)
+	set_fonts(r.renderer, nil, "Rubik Medium", 0, nil, 0)
 	set_frame_size(r.renderer, 1920, 1080)
 	set_storage_size(r.renderer, plain ? 0 : width, plain ? 0 : height)
 	set_pixel_aspect(r.renderer, 1)

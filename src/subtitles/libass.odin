@@ -33,6 +33,7 @@ foreign libass {
 	library_init :: proc() -> ^Library ---
 	library_done :: proc(_: ^Library) ---
 	set_extract_fonts :: proc(_: ^Library, _: c.int) ---
+	add_font :: proc(_: ^Library, _: cstring, _: [^]u8, _: c.int) ---
 	renderer_init :: proc(_: ^Library) -> ^Ass_Renderer ---
 	renderer_done :: proc(_: ^Ass_Renderer) ---
 	set_frame_size :: proc(_: ^Ass_Renderer, _: c.int, _: c.int) ---
