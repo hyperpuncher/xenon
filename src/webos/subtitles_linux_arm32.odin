@@ -154,21 +154,21 @@ poll_subtitles :: proc() {
 	}
 }
 
-change_subtitle :: proc(index: i32) {
-	if index == ui.subtitle_menu.selected {return}
+change_subtitle :: proc(index: i32) -> bool {
+	if index == ui.subtitle_menu.selected {return true}
 	if index <= FIRST_SIDECAR {
 		sync.mutex_lock(&session.mutex)
 		width, height := session.info.width, session.info.height
 		sync.mutex_unlock(&session.mutex)
 		if !load_sidecar(index, width, height) {fmt.eprintln("cannot load external subtitle")}
-		return
+		return true
 	}
-	if !p.select_subtitle(session, index) {return}
+	if !p.select_subtitle(session, index) {return true}
 	// Embedded tracks need an in-place seek to refill cues for this frame.
 	if ui.subtitle_menu.selected <= FIRST_SIDECAR {
 		subs.close(&ui.subtitle_overlay)
 		ui.subtitle_menu.selected = -1
 		configured_subtitle = FIRST_SIDECAR
 	}
-	_ = start_seek(position, sdl.GetTicks())
+	return start_seek(position, sdl.GetTicks())
 }

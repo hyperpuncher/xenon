@@ -139,6 +139,15 @@ main :: proc() {
 	if !run() {os.exit(1)}
 }
 
+finish_playback :: proc() {
+	if !library_mode || !stop_player() {
+		running = false
+		return
+	}
+	ui.notice = play_error
+	library_dirty = true
+}
+
 run :: proc() -> bool {
 	action := posix.sigaction_t {
 		sa_handler = signal_stop,
@@ -332,14 +341,9 @@ run :: proc() -> bool {
 		if session != nil && ui.subtitle_menu.request != -2 {
 			index := ui.subtitle_menu.request
 			ui.subtitle_menu.request = -2
-			change_subtitle(index)
+			if !change_subtitle(index) {finish_playback()}
 		}
-		if session != nil && running {
-			poll_player()
-			if library_mode && !running {
-				if stop_player() {running = true; ui.notice = play_error; library_dirty = true}
-			}
-		}
+		if session != nil && running && !poll_player() {finish_playback()}
 		if session != nil && running {
 			now := sdl.GetTicks()
 			buffering :=

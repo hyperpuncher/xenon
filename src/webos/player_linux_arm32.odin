@@ -86,7 +86,7 @@ close_decoder :: proc() -> bool {
 	complete := sync.atomic_load(&status.unloaded) != 0
 	fmt.printf("decoder unload accepted=%v completed=%v\n", accepted, complete)
 	release_display()
-	if !complete {running = false; return false}
+	if !complete {return false}
 	destroy(api); api = nil
 	return true
 }
@@ -121,6 +121,7 @@ start_player :: proc(
 	if !stop_player() {
 		unused := external
 		remote.destroy_subtitles(&unused)
+		running = false
 		return
 	}
 	sidecars, startup_subtitle = external, subtitle
@@ -145,7 +146,7 @@ start_player :: proc(
 	if session != nil {watch_source = strings.clone(source)}
 	if session == nil {
 		play_error = "reader could not start"
-		if library_mode {ui.notice = play_error; library_dirty = true} else {running = false}
+		finish_playback()
 	}
 }
 
@@ -160,7 +161,6 @@ start_seek :: proc(target: f64, now: u64) -> bool {
 	progress_at = now
 	if !p.seek(session, requested_start) {
 		play_error = "reader seek failed"
-		running = false
 		return false
 	}
 	return true
@@ -240,14 +240,14 @@ feed_track :: proc(track: int) -> bool {
 	return true
 }
 
-poll_player :: proc() {
-	if session == nil {return}
+// False means the session ended or cannot continue. The app owns shutdown.
+poll_player :: proc() -> bool {
 	if target, due := ui.player_take_due_seek(&controls, sdl.GetTicks()); due {
-		if !start_seek(target, sdl.GetTicks()) {return}
+		if !start_seek(target, sdl.GetTicks()) {return false}
 	}
 	setup_subtitles()
 	if sync.atomic_load(&status.error) !=
-	   0 {play_error = "native decoder rejected the stream"; running = false; return}
+	   0 {play_error = "native decoder rejected the stream"; return false}
 	sync.mutex_lock(&session.mutex)
 	defer sync.mutex_unlock(&session.mutex)
 	if session.error != 0 {
@@ -257,20 +257,19 @@ poll_player :: proc() {
 			for option in ui.audio_menu.options {
 				if !option.supported {continue}
 				if fresh {ui.open_track_menu(&ui.audio_menu); show_controls()}
-				return // Wait for an explicit audio choice; never replace an original with a dub.
+				return true // Wait for an explicit audio choice; never replace an original with a dub.
 			}
 		}
 		play_error = string(p.reader_error(session.error))
 		fmt.eprintln("reader error:", session.error, "stage:", session.reader.stage)
 		if session.reader.nfs !=
 		   nil {fmt.eprintln("NFS:", string(nfs.nfs_get_error(session.reader.nfs)))}
-		running = false
-		return
+		return false
 	}
 	now := sdl.GetTicks()
 	if paused && bound && !seeking_decoder {progress_at = now}
-	if now - progress_at > 45000 {play_error = "playback timed out"; running = false; return}
-	if !session.ready {return}
+	if now - progress_at > 45000 {play_error = "playback timed out"; return false}
+	if !session.ready {return true}
 	duration = session.info.duration
 	if api == nil || seeking_decoder {
 		ready, exhausted := p.prefill(session, requested_start)
@@ -278,14 +277,13 @@ poll_player :: proc() {
 			// An exhausted seek is not proof of completed playback. Keep saved progress.
 			if api == nil &&
 			   requested_start == 0 {play_error = "media ended before audio and video were ready"}
-			running = false
-			return
+			return false
 		}
-		if !ready {return}
+		if !ready {return true}
 		if api == nil {
 			if !open_decoder(
 				session.info,
-			) {if play_error == "" {play_error = "decoder load failed"}; running = false; return}
+			) {if play_error == "" {play_error = "decoder load failed"}; return false}
 		} else {
 			// Native Seek uses milliseconds and retains the last picture itself.
 			sync.atomic_store(&status.resetting, 1)
@@ -299,7 +297,7 @@ poll_player :: proc() {
 			sync.atomic_store(&status.playing, 0)
 			sync.atomic_store(&status.ended, 0)
 			sync.atomic_store(&status.resetting, 0)
-			if !ok {play_error = "native seek failed"; running = false; return}
+			if !ok {play_error = "native seek failed"; return false}
 		}
 		if seeking_decoder {
 			last_play = 0
@@ -315,13 +313,12 @@ poll_player :: proc() {
 		task: c.long
 		_ = AcbAPI_setSinkType(acb_id, 0)
 		if AcbAPI_setState(acb_id, .Foreground, .Loaded, &task) <
-		   0 {play_error = "display bind failed"; running = false; return}
+		   0 {play_error = "display bind failed"; return false}
 		bound = true
 	}
 	poll_audio()
 	poll_subtitles()
-	if !feed_track(1) ||
-	   !feed_track(0) {play_error = "decoder packet feed failed"; running = false; return}
+	if !feed_track(1) || !feed_track(0) {play_error = "decoder packet feed failed"; return false}
 	frame := sync.atomic_load(&status.frame_ns)
 	if frame >= 0 {
 		if seek_started_at != 0 {
@@ -358,7 +355,7 @@ poll_player :: proc() {
 		sync.atomic_store(&status.ended, 0)
 		sent_eos = pushEOS(api)
 	}
-	if sent_eos && sync.atomic_load(&status.ended) != 0 {running = false}
+	return !sent_eos || sync.atomic_load(&status.ended) == 0
 }
 
 set_paused :: proc(value: bool) {
