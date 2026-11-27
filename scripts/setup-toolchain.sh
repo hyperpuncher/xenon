@@ -7,7 +7,7 @@ for tool in curl tar patch clang++ sha256sum "$llvm" cmake ninja meson make pkg-
 		exit 1
 	}
 done
-source scripts/tv-env.sh
+source scripts/webos-env.sh
 root=$WEBOS_TOOLCHAIN
 stamp=$(sha256sum "$0" scripts/toolchain.sources patches/odin-arm32-softfp.patch patches/sdl3-webos.patch | sha256sum | cut -d' ' -f1)
 if [[ -f "$root/ready-toolchain-$stamp" ]]; then exit 0; fi

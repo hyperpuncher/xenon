@@ -6,4 +6,4 @@ vendor/clay/linux/*.a.key
 vendor/clay/linux-arm64/*.a
 vendor/clay/linux-arm64/*.a.key
 /library.json
-app/tv/library.json
+app/webos/library.json

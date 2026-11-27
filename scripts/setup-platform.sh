@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-source scripts/tv-env.sh
+source scripts/webos-env.sh
 root=$WEBOS_TOOLCHAIN
 stamp=$(sha256sum "$0" scripts/toolchain.sources scripts/platform/CMakeLists.txt patches/sdl3-webos.patch | sha256sum | cut -d' ' -f1)
 if [[ -f "$root/ready-platform-$stamp" ]]; then exit 0; fi

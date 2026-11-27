@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-source scripts/tv-env.sh
+source scripts/webos-env.sh
 root="$WEBOS_TOOLCHAIN/subtitles"
 prefix="$root/install"
 stamp=$(sha256sum "$0" scripts/toolchain.sources scripts/setup-platform.sh scripts/platform/CMakeLists.txt | sha256sum | cut -d' ' -f1)

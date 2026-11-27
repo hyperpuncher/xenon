@@ -1,4 +1,4 @@
-app_id := `jq -r .id app/tv/appinfo.json`
+app_id := `jq -r .id app/webos/appinfo.json`
 
 default:
 	@just --list
@@ -26,7 +26,7 @@ build platform="linux":
 			odin build src -vet -out:build/linux/xenon
 			;;
 		odroid) bash scripts/build-odroid.sh ;;
-		webos) bash scripts/build-tv.sh ;;
+		webos) bash scripts/build-webos.sh ;;
 		*) echo 'expected linux, odroid, or webos' >&2; exit 2 ;;
 	esac
 
@@ -58,7 +58,7 @@ catalog root:
 test: _clay
 	mkdir -p build
 	odin test src -all-packages -vet -out:build/xenon-test -define:ODIN_TEST_THREADS=1
-	odin test src/tv -vet -out:build/native-request-test -define:ODIN_TEST_THREADS=1
+	odin test src/webos -vet -out:build/native-request-test -define:ODIN_TEST_THREADS=1
 	bash scripts/test-reader.sh
 
 # Read packets without a display or hardware decoder.
@@ -72,7 +72,7 @@ setup-webos:
 	bun install --frozen-lockfile
 
 check-webos:
-	bash -c 'source scripts/tv-env.sh; "$compiler" check src/tv -target:linux_arm32 -vet'
+	bash -c 'source scripts/webos-env.sh; "$compiler" check src/webos -target:linux_arm32 -vet'
 
 probe-webos:
 	bash scripts/build-probe.sh

@@ -2,7 +2,7 @@
 set -euo pipefail
 umask 022
 bash scripts/setup-webos.sh
-source scripts/tv-env.sh
+source scripts/webos-env.sh
 out=build/webos
 stage=$out/app
 work=build/webos-obj
@@ -10,7 +10,7 @@ work=build/webos-obj
 if [[ -d $stage ]]; then trash -- "$stage"; fi
 mkdir -p "$work" "$stage/lib" "$stage/licenses"
 bash scripts/build-clay.sh "$work" "$work/clay.a" "$cc" "$sdk/bin/arm-webos-linux-gnueabi-ar" "${cpu[@]}"
-"$compiler" build src/tv -target:linux_arm32 -microarch:cortex-a9 -build-mode:obj \
+"$compiler" build src/webos -target:linux_arm32 -microarch:cortex-a9 -build-mode:obj \
 	-use-single-module -out:"$work/xenon.o" -o:speed -debug -vet
 "$cxx" -shared -fPIC -std=c++11 -O2 "${cpu[@]}" \
 	-I"$sysroot/usr/include/starfish-media-pipeline" vendor/starfish/StarfishMediaAPIs_C.cpp \
@@ -21,7 +21,7 @@ read -r -a libs <<<"$("$sdk/bin/pkg-config" --libs luna-service2 glib-2.0 waylan
 	-lplayerAPIs_C -lturbojpeg -l:libSDL3.so.0 -l:libSDL3_image.so.0 -l:libSDL3_ttf.so.0 -lAcbAPI "${libs[@]}" -lm -lpthread -ldl -lrt -latomic \
 	-Wl,--exclude-libs,ALL -Wl,-rpath-link,"$sysroot/usr/lib" -Wl,--allow-shlib-undefined \
 	-Wl,--disable-new-dtags,-rpath,'$ORIGIN/lib' -o "$stage/xenon"
-cp app/tv/appinfo.json "$stage/"
+cp app/webos/appinfo.json "$stage/"
 rsvg-convert -w 80 -h 80 app/icon.svg -o "$stage/icon.png"
 cp app/fonts/OFL.txt "$stage/licenses/Geist.txt"
 cp app/fonts/Rubik-OFL.txt "$stage/licenses/Rubik.txt"

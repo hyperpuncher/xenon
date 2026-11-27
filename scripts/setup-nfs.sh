@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
-source scripts/tv-env.sh
+source scripts/webos-env.sh
 source_dir="$WEBOS_TOOLCHAIN/src/libnfs"
 build_dir="$WEBOS_TOOLCHAIN/build/nfs"
-stamp=$(sha256sum "$0" scripts/toolchain.sources scripts/tv-env.sh | sha256sum | cut -d' ' -f1)
+stamp=$(sha256sum "$0" scripts/toolchain.sources scripts/webos-env.sh | sha256sum | cut -d' ' -f1)
 if [[ -f "$build_dir/ready-$stamp" && -e "$nfs/lib/libnfs.so" ]]; then exit 0; fi
 cmake -S "$source_dir" -B "$build_dir" \
 	-DCMAKE_TOOLCHAIN_FILE="$sdk/share/buildroot/toolchainfile.cmake" \

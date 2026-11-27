@@ -13,7 +13,7 @@ installer=node_modules/.bin/ares-install
 	echo 'missing patched ares-install; run bun install --frozen-lockfile' >&2
 	exit 1
 }
-id=$(jq -er .id app/tv/appinfo.json)
+id=$(jq -er .id app/webos/appinfo.json)
 [[ $id =~ ^[a-zA-Z0-9.]+$ ]]
 # Preserve a config from packages built before it was moved out of the app.
 ares-shell -d "$device" -r "sh -ec '
