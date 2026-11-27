@@ -21,12 +21,13 @@ bash scripts/build-clay.sh "$work" "$clay" clang llvm-ar "${target[@]}"
 odin build src -vet -target:linux_arm64 -use-single-module -build-mode:obj -o:speed -out:"$work/xenon.o"
 
 clang "${target[@]}" -fuse-ld=lld "$work/xenon.o" "$clay" \
-	-L"$mpv/lib" -L"$sysroot/usr/lib" -Wl,-rpath,/opt/ffmpeg-amlogic/lib \
+	-L"$mpv/lib" -L"$sysroot/usr/lib" '-Wl,-rpath,$ORIGIN/../lib/xenon:/opt/ffmpeg-amlogic/lib' \
 	-Wl,--allow-shlib-undefined -lSDL3 -lSDL3_image -lSDL3_ttf -lturbojpeg -lnfs -lass -lmpv -lm \
 	-o "$work/xenon"
 # Replace the previous payload only after the build succeeds.
 if [[ -d $out ]]; then trash -- "$out"; fi
 install -Dm755 "$work/xenon" "$out/bin/xenon"
+install -Dm755 "$mpv/lib/libmpv.so" "$out/lib/xenon/libmpv.so.2"
 install -Dm644 app/linux/xenon.desktop "$out/share/applications/xenon.desktop"
 install -Dm644 app/icon.svg "$out/share/icons/hicolor/scalable/apps/xenon.svg"
 install -Dm644 app/fonts/Rubik-OFL.txt "$out/share/licenses/xenon/Rubik.txt"
