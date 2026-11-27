@@ -112,7 +112,7 @@ write_state :: proc(closed: bool = false) {
 	data := fmt.aprintf(
 		`{{"position":%.3f,"paused":%v,"loaded":%v,"updates":%d,"dropped":%d,"error":%d,"closed":%v,"library":%v,"items":%d,"notice":%q,"selected":%d,"detail":%v,"title":%q,"frame_ms":%d,"season":%d,"visible":%d,"loading":%v,"duration":%.3f,"controls":%v}}` +
 		"\n",
-		position,
+		ui.player_shown_position(controls, position),
 		paused,
 		sync.atomic_load(&status.loaded) != 0,
 		sync.atomic_load(&status.updates),
@@ -130,7 +130,7 @@ write_state :: proc(closed: bool = false) {
 		len(ui.visible),
 		ui.loading,
 		duration,
-		controls_visible,
+		controls.visible,
 	)
 	defer delete(data)
 	_ = os.write_entire_file("/tmp/xenon-state.json", data, {.Read_User, .Write_User})
@@ -266,13 +266,14 @@ run :: proc() -> bool {
 			set_paused(false)
 		case .None:
 		}
-		ui_dirty := session == nil ? library_dirty : controls_dirty
+		ui_dirty := session == nil ? library_dirty : controls.dirty
 		state_dirty = state_dirty || pending != .None || ui_dirty
 		pending = .None
 		// Luna and Wayland still need service polling; no extra service thread.
 		wait_now := sdl.GetTicks()
 		wait_ms: i32 = 100
-		if session != nil && (!paused || !bound || seek_pending) {wait_ms = 10}
+		if session != nil &&
+		   (!paused || !bound || controls.seek_pending || seeking_decoder) {wait_ms = 10}
 		if session == nil &&
 		   ui.spinner_visible {wait_ms = min(wait_ms, i32(max(i64(0), 33 - i64(wait_now - last_animation_frame))))}
 		if state_dirty {wait_ms = min(wait_ms, i32(max(i64(0), 250 - i64(wait_now - last_state))))}
@@ -315,7 +316,7 @@ run :: proc() -> bool {
 					}
 				case .WINDOW_MOUSE_LEAVE:
 					_ = ui.set_pointer(renderer, -1, -1, false)
-					library_dirty, controls_dirty = true, true
+					library_dirty, controls.dirty = true, true
 				}
 				if !sdl.PollEvent(&event) {break}
 			}
@@ -349,30 +350,32 @@ run :: proc() -> bool {
 		if session != nil && running {
 			now := sdl.GetTicks()
 			buffering :=
-				seek_pending ||
+				controls.seek_pending ||
+				seeking_decoder ||
 				temporarily_playing ||
 				sync.atomic_load(&status.loaded) == 0 ||
 				(!paused && (sync.atomic_load(&status.frame_ns) < 0 || now - progress_at >= 1500))
 			if sync.atomic_load(&status.frame_ns) >= 0 {
 				changed, ok := subs.update(&ui.subtitle_overlay, renderer, watch_position)
 				if !ok {fmt.eprintln("subtitle texture failed"); return false}
-				controls_dirty = controls_dirty || changed
+				controls.dirty = controls.dirty || changed
 			}
-			visible :=
-				paused ||
-				buffering ||
-				ui.subtitle_menu.open ||
-				ui.audio_menu.open ||
-				now < controls_until
-			if controls_dirty ||
-			   visible != controls_visible ||
+			visible := ui.player_controls_visible(controls, paused, buffering, now)
+			if controls.dirty ||
+			   visible != controls.visible ||
 			   (visible && now - last_controls_frame >= (buffering ? 33 : 250)) {
 				if !ui.draw_player(
 					renderer,
-					{position, duration, paused, buffering, visible},
+					{
+						ui.player_shown_position(controls, position),
+						duration,
+						paused,
+						buffering,
+						visible,
+					},
 				) {fmt.eprintln(sdl.GetError()); return false}
-				controls_visible = visible
-				controls_dirty = false
+				controls.visible = visible
+				controls.dirty = false
 				last_controls_frame = now
 			}
 		}

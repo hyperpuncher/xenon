@@ -17,8 +17,6 @@ import sdl "vendor:sdl3"
 AMLOGIC_VPU_CARD :: "/dev/dri/by-path/platform-ff900000.vpu-card"
 AMLOGIC_HDMI_AUDIO :: "alsa/hdmi:CARD=ODROIDN2,DEV=0"
 OSD_SHM_PATH :: "/dev/shm/xenon-osd"
-CONTROLS_TIMEOUT_MS :: 3000
-
 MPV_Handle :: struct {}
 
 MPV_Format :: enum c.int {
@@ -588,59 +586,50 @@ play_platform :: proc(req: Request) -> Result {
 	if kms {evdev = evdev_open()}
 	defer if kms {evdev_close(&evdev)}
 
-	controls_visible := false
-	controls_until: u64 = 0
-	osd_dirty := false
+	controls: ui.Player_Controls
 	last_osd_sec: i64 = -1
 	loaded := false
+	paused := false
 
 	for {
 		now := sdl.GetTicks()
 
 		if kms {
-			keys: [16]u16
+			keys: [16]Evdev_Key
 			count := evdev_poll(&evdev, keys[:])
-			for i in 0 ..< count {
-				switch keys[i] {
-				}
-				key := evdev_to_sdl(keys[i])
+			for ev_key in keys[:count] {
+				key := evdev_to_sdl(ev_key.code)
 				if key == 0 {continue}
-				if ui.track_key(key, false) {
-					controls_visible = true
-					controls_until = now + CONTROLS_TIMEOUT_MS
-					osd_dirty = true
-					continue
-				}
-				switch key {
-				case sdl.K_ESCAPE:
-					if controls_visible {
-						controls_visible = false
-						osd_dirty = true
+				switch ui.player_key(
+					&controls,
+					key,
+					ev_key.repeated,
+					res.position,
+					res.duration,
+					now,
+				) {
+				case .Stop:
+					mpv_cmd(mpv, "stop")
+				case .Back:
+					if !paused && now < controls.until {
+						ui.player_hide_controls(&controls)
 					} else {
 						mpv_cmd(mpv, "stop")
 					}
-				case sdl.K_MEDIA_STOP:
-					mpv_cmd(mpv, "stop")
-				case sdl.K_RETURN, sdl.K_SPACE:
+				case .Toggle_Pause:
 					mpv_cmd(mpv, "cycle", "pause")
-					controls_visible = true
-					controls_until = now + CONTROLS_TIMEOUT_MS
-					osd_dirty = true
-				case sdl.K_LEFT:
-					mpv_cmd(mpv, "seek", "-10")
-					controls_visible = true
-					controls_until = now + CONTROLS_TIMEOUT_MS
-					osd_dirty = true
-				case sdl.K_RIGHT:
-					mpv_cmd(mpv, "seek", "10")
-					controls_visible = true
-					controls_until = now + CONTROLS_TIMEOUT_MS
-					osd_dirty = true
-				case sdl.K_I:
-					controls_visible = !controls_visible
-					controls_until = now + CONTROLS_TIMEOUT_MS
-					osd_dirty = true
+				case .Play:
+					_ = mpv_set_property_string(mpv, "pause", "no")
+				case .Pause:
+					_ = mpv_set_property_string(mpv, "pause", "yes")
+				case .Seek_Queued, .None:
 				}
+			}
+
+			if target, ok := ui.player_take_due_seek(&controls, now); ok {
+				mpv_cmd(mpv, "seek", fmt.ctprintf("%.3f", target), "absolute")
+				res.position = target
+				controls.dirty = true
 			}
 
 			if ui.audio_menu.request != -2 {
@@ -650,7 +639,7 @@ play_platform :: proc(req: Request) -> Result {
 					_ = mpv_set_property_string(mpv, "aid", fmt.ctprintf("%d", req_id))
 					ui.audio_menu.selected = req_id
 				}
-				osd_dirty = true
+				controls.dirty = true
 			}
 			if ui.subtitle_menu.request != -2 {
 				req_id := ui.subtitle_menu.request
@@ -661,7 +650,7 @@ play_platform :: proc(req: Request) -> Result {
 					_ = mpv_set_property_string(mpv, "sid", fmt.ctprintf("%d", req_id))
 				}
 				ui.subtitle_menu.selected = req_id
-				osd_dirty = true
+				controls.dirty = true
 			}
 		}
 
@@ -676,7 +665,7 @@ play_platform :: proc(req: Request) -> Result {
 		}
 		paused_flag: c.int
 		_ = mpv_get_property(mpv, "pause", .FLAG, &paused_flag)
-		paused := paused_flag != 0
+		paused = paused_flag != 0
 
 		if ev != nil {
 			#partial switch ev.event_id {
@@ -699,7 +688,7 @@ play_platform :: proc(req: Request) -> Result {
 				}
 				if kms {
 					populate_tracks(mpv)
-					osd_dirty = true
+					controls.dirty = true
 				}
 			case .SHUTDOWN:
 				return res
@@ -718,27 +707,27 @@ play_platform :: proc(req: Request) -> Result {
 		}
 
 		if kms && ov_ok {
-			menu_open := ui.audio_menu.open || ui.subtitle_menu.open
-			if controls_visible && !paused && !menu_open && now >= controls_until {
-				controls_visible = false
-				osd_dirty = true
-			}
-			cur_sec := i64(res.position)
-			if controls_visible && cur_sec != last_osd_sec {
+			seeking_flag: c.int
+			_ = mpv_get_property(mpv, "seeking", .FLAG, &seeking_flag)
+			buffering := !loaded || seeking_flag != 0
+			visible := ui.player_controls_visible(controls, paused, buffering, now)
+			shown_pos := ui.player_shown_position(controls, res.position)
+			cur_sec := i64(shown_pos)
+			if controls.dirty ||
+			   visible != controls.visible ||
+			   (visible && cur_sec != last_osd_sec) {
+				controls.visible = visible
+				controls.dirty = false
 				last_osd_sec = cur_sec
-				osd_dirty = true
-			}
-			if osd_dirty {
-				osd_dirty = false
 				push_osd_overlay(
 					mpv,
 					&ov,
 					ui.Player_View {
-						position = max(0, res.position),
+						position = shown_pos,
 						duration = res.duration,
 						paused = paused,
-						loading = !loaded,
-						visible = controls_visible,
+						loading = buffering,
+						visible = visible,
 					},
 				)
 			}

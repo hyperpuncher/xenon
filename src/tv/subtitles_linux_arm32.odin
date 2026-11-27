@@ -51,7 +51,7 @@ poll_subtitles :: proc() {
 				ui.subtitle_menu.selected = -1
 			}
 		}
-		controls_dirty = true
+		controls.dirty = true
 	}
 	packets := &session.packets[2]
 	for queue.len(packets^) > 0 {

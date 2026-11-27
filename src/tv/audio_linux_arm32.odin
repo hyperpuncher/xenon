@@ -30,7 +30,7 @@ poll_audio :: proc() {
 		append(&ui.audio_menu.options, ui.Track_Option{track.index, label, track.supported})
 	}
 	ui.audio_menu.selected = session.info.audio_stream
-	controls_dirty = true
+	controls.dirty = true
 }
 
 change_audio :: proc(index: i32) {

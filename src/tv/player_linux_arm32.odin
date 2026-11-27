@@ -39,11 +39,10 @@ status: Decoder_Status
 session: ^p.Session
 api: ^Starfish
 position, requested_start, duration: f64
-controls_until: u64
-controls_dirty, controls_visible: bool
-paused, bound, sent_eos, seek_pending: bool
+controls: ui.Player_Controls
+paused, bound, sent_eos, seeking_decoder: bool
 temporarily_playing: bool
-seek_started_at, seek_due_at: u64
+seek_started_at: u64
 last_play, progress_at: u64
 play_error: string
 
@@ -99,16 +98,15 @@ stop_player :: proc() -> bool {
 	if session != nil {p.reader_cancel(session.reader)}
 	ok := close_decoder()
 	p.close(session); session = nil
-	controls_visible, controls_dirty = false, false
-	seek_pending, temporarily_playing = false, false
-	seek_due_at, seek_started_at = 0, 0
+	controls = {}
+	seeking_decoder, temporarily_playing = false, false
+	seek_started_at = 0
 	duration = 0
 	return ok
 }
 
 show_controls :: proc() {
-	controls_until = sdl.GetTicks() + 4000
-	controls_dirty = true
+	ui.player_show_controls(&controls, sdl.GetTicks())
 }
 
 start_player :: proc(start: f64, subtitle: i32 = -2) {
@@ -121,7 +119,7 @@ start_player :: proc(start: f64, subtitle: i32 = -2) {
 	status = {
 		frame_ns = -1,
 	}
-	bound, sent_eos, seek_pending = false, false, false
+	bound, sent_eos, seeking_decoder = false, false, false
 	seek_started_at = 0
 	last_play = 0
 	progress_at = sdl.GetTicks()
@@ -133,20 +131,19 @@ start_player :: proc(start: f64, subtitle: i32 = -2) {
 	}
 }
 
-seek_player :: proc(target: f64) {
-	target := target
-	if session == nil {return}
-	if duration > 0 {target = ui.seek_position(target, 0, duration)}
-	if api != nil && !seek_pending {_ = pause(api)}
-	position, requested_start = target, target
-	seek_pending = true
+begin_seek :: proc(now: u64) {
+	if api != nil && !seeking_decoder {_ = pause(api)}
+	seeking_decoder = true
 	subs.flush(&ui.subtitle_overlay)
 	sent_eos = false
-	seek_started_at = sdl.GetTicks()
-	// Combine held-key repeats before touching the reader or decoder.
-	seek_due_at = seek_started_at + 150
-	progress_at = seek_started_at
-	show_controls()
+	progress_at = now
+}
+
+seek_player :: proc(target: f64) {
+	if session == nil {return}
+	now := sdl.GetTicks()
+	ui.player_queue_seek_to(&controls, target, duration, now)
+	begin_seek(now)
 }
 
 open_decoder :: proc(info: p.Info) -> bool {
@@ -219,9 +216,13 @@ feed_track :: proc(track: int) -> bool {
 
 poll_player :: proc() {
 	if session == nil {return}
-	if seek_due_at != 0 {
-		if sdl.GetTicks() < seek_due_at {return}
-		seek_due_at = 0
+	if controls.seek_pending {
+		now := sdl.GetTicks()
+		target, due := ui.player_take_due_seek(&controls, now)
+		if !due {return}
+		position, requested_start = target, target
+		seek_started_at = now
+		progress_at = now
 		if !p.seek(
 			session,
 			requested_start,
@@ -249,11 +250,11 @@ poll_player :: proc() {
 		return
 	}
 	now := sdl.GetTicks()
-	if paused && bound && !seek_pending {progress_at = now}
+	if paused && bound && !seeking_decoder {progress_at = now}
 	if now - progress_at > 45000 {play_error = "playback timed out"; running = false; return}
 	if !session.ready {return}
 	duration = session.info.duration
-	if api == nil || seek_pending {
+	if api == nil || seeking_decoder {
 		ready, exhausted := p.prefill(session, requested_start)
 		if exhausted {
 			// An exhausted seek is not proof of completed playback. Keep saved progress.
@@ -282,9 +283,9 @@ poll_player :: proc() {
 			sync.atomic_store(&status.resetting, 0)
 			if !ok {play_error = "native seek failed"; running = false; return}
 		}
-		if seek_pending {
+		if seeking_decoder {
 			last_play = 0
-			seek_pending = false
+			seeking_decoder = false
 			fmt.printf(
 				"player seek prepared_ms=%d target=%.3f\n",
 				sdl.GetTicks() - seek_started_at,

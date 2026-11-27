@@ -5,9 +5,32 @@ import subs "../subtitles"
 import "core:fmt"
 import sdl "vendor:sdl3"
 
+PLAYER_SEEK_SETTLE_MS :: 500
+PLAYER_CONTROLS_TIMEOUT_MS :: 3000
+PLAYER_SEEK_STEP_SECONDS :: 10.0
+
 Player_View :: struct {
 	position, duration:       f64,
 	paused, loading, visible: bool,
+}
+
+Player_Action :: enum {
+	None,
+	Toggle_Pause,
+	Play,
+	Pause,
+	Back,
+	Stop,
+	Seek_Queued,
+}
+
+Player_Controls :: struct {
+	until:        u64,
+	visible:      bool,
+	dirty:        bool,
+	seek_pending: bool,
+	seek_target:  f64,
+	seek_at:      u64,
 }
 player_fade_texture: ^sdl.Texture
 
@@ -30,6 +53,97 @@ clock_label :: proc() -> string {
 seek_position :: proc(position, offset, duration: f64) -> f64 {
 	if duration <= 0 {return position}
 	return clamp(position + offset, 0, max(0, duration - 0.1))
+}
+
+player_show_controls :: proc(c: ^Player_Controls, now: u64) {
+	c.until = now + PLAYER_CONTROLS_TIMEOUT_MS
+	c.dirty = true
+}
+
+player_hide_controls :: proc(c: ^Player_Controls) {
+	c.until = 0
+	c.dirty = true
+}
+
+player_controls_visible :: proc(c: Player_Controls, paused, buffering: bool, now: u64) -> bool {
+	return(
+		paused ||
+		buffering ||
+		c.seek_pending ||
+		subtitle_menu.open ||
+		audio_menu.open ||
+		now < c.until \
+	)
+}
+
+player_shown_position :: proc(c: Player_Controls, position: f64) -> f64 {
+	return c.seek_pending ? c.seek_target : max(0, position)
+}
+
+player_queue_seek_to :: proc(c: ^Player_Controls, target, duration: f64, now: u64) {
+	c.seek_target = duration > 0 ? seek_position(target, 0, duration) : max(0, target)
+	c.seek_pending = true
+	c.seek_at = now
+	player_show_controls(c, now)
+}
+
+player_queue_seek :: proc(c: ^Player_Controls, position, offset, duration: f64, now: u64) -> bool {
+	base := c.seek_pending ? c.seek_target : position
+	target := seek_position(base, offset, duration)
+	if target == base && !c.seek_pending {return false}
+	player_queue_seek_to(c, target, duration, now)
+	return true
+}
+
+player_take_due_seek :: proc(c: ^Player_Controls, now: u64) -> (target: f64, ok: bool) {
+	if !c.seek_pending || now - c.seek_at < PLAYER_SEEK_SETTLE_MS {return 0, false}
+	c.seek_pending = false
+	return c.seek_target, true
+}
+
+player_key :: proc(
+	c: ^Player_Controls,
+	key: sdl.Keycode,
+	repeated: bool,
+	position, duration: f64,
+	now: u64,
+) -> Player_Action {
+	if track_key(key, repeated) {
+		player_show_controls(c, now)
+		return .None
+	}
+	switch key {
+	case sdl.K_MEDIA_STOP:
+		return repeated ? .None : .Stop
+	case sdl.K_ESCAPE, sdl.K_AC_BACK:
+		return repeated ? .None : .Back
+	case sdl.K_RETURN, sdl.K_KP_ENTER, sdl.K_SPACE, sdl.K_MEDIA_PLAY_PAUSE:
+		player_show_controls(c, now)
+		return repeated ? .None : .Toggle_Pause
+	case sdl.K_MEDIA_PLAY:
+		player_show_controls(c, now)
+		return repeated ? .None : .Play
+	case sdl.K_MEDIA_PAUSE:
+		player_show_controls(c, now)
+		return repeated ? .None : .Pause
+	case sdl.K_LEFT, sdl.K_MEDIA_REWIND:
+		if player_queue_seek(c, position, -PLAYER_SEEK_STEP_SECONDS, duration, now) {
+			return .Seek_Queued
+		}
+		player_show_controls(c, now)
+	case sdl.K_RIGHT, sdl.K_MEDIA_FAST_FORWARD:
+		if player_queue_seek(c, position, PLAYER_SEEK_STEP_SECONDS, duration, now) {
+			return .Seek_Queued
+		}
+		player_show_controls(c, now)
+	case sdl.K_I:
+		if !repeated {
+			if now < c.until {player_hide_controls(c)} else {player_show_controls(c, now)}
+		}
+	case:
+		player_show_controls(c, now)
+	}
+	return .None
 }
 
 // LeanTube's smooth, dithered fade. Tile at pixel scale to avoid visible bands.

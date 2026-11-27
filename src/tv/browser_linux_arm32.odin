@@ -13,25 +13,19 @@ handle_remote :: proc(key: sdl.Keycode, repeated: bool) {
 		if !ui.running {running = false}
 		return
 	}
-	if ui.track_key(key, repeated) {show_controls(); return}
-	if back {
+	now := sdl.GetTicks()
+	switch ui.player_key(&controls, key, repeated, position, duration, now) {
+	case .Back, .Stop:
 		if library_mode {if stop_player() {ui.notice = ""; library_dirty = true}} else {running = false}
-		return
-	}
-	show_controls()
-	switch key {
-	case sdl.K_RETURN, sdl.K_KP_ENTER, sdl.K_SPACE, sdl.K_MEDIA_PLAY_PAUSE:
-		if !repeated {set_paused(!paused)}
-	case sdl.K_MEDIA_PLAY:
-		if !repeated {set_paused(false)}
-	case sdl.K_MEDIA_PAUSE:
-		if !repeated {set_paused(true)}
-	case sdl.K_LEFT, sdl.K_MEDIA_REWIND:
-		if target := ui.seek_position(position, -10, duration);
-		   target != position {seek_player(target)}
-	case sdl.K_RIGHT, sdl.K_MEDIA_FAST_FORWARD:
-		if target := ui.seek_position(position, 10, duration);
-		   target != position {seek_player(target)}
+	case .Toggle_Pause:
+		set_paused(!paused)
+	case .Play:
+		set_paused(false)
+	case .Pause:
+		set_paused(true)
+	case .Seek_Queued:
+		begin_seek(now)
+	case .None:
 	}
 }
 
@@ -40,7 +34,8 @@ handle_pointer :: proc(renderer: ^sdl.Renderer, x, y: f32, down, click: bool) {
 		toggle, target := ui.player_pointer(renderer, x, y, down, duration, click)
 		show_controls()
 		if click {
-			if toggle {set_paused(!paused)} else if target >= 0 && target != position {seek_player(target)}
+			shown := ui.player_shown_position(controls, position)
+			if toggle {set_paused(!paused)} else if target >= 0 && target != shown {seek_player(target)}
 		}
 	} else if library_mode {
 		ui.library_pointer(renderer, x, y, down, click)

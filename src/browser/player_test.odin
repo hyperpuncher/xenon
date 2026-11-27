@@ -20,6 +20,59 @@ player_time_and_seek_bounds :: proc(t: ^testing.T) {
 }
 
 @(test)
+player_seek_debounce_and_controls_timeout :: proc(t: ^testing.T) {
+	controls: Player_Controls
+	// Repeated steps accumulate from the pending target and settle after 500 ms.
+	testing.expect_value(
+		t,
+		player_key(&controls, sdl.K_RIGHT, false, 20, 100, 1000),
+		Player_Action.Seek_Queued,
+	)
+	testing.expect_value(t, player_shown_position(controls, 20), 30)
+	testing.expect_value(
+		t,
+		player_key(&controls, sdl.K_RIGHT, true, 20, 100, 1200),
+		Player_Action.Seek_Queued,
+	)
+	testing.expect_value(t, player_shown_position(controls, 20), 40)
+	testing.expect_value(
+		t,
+		player_key(&controls, sdl.K_LEFT, false, 20, 100, 1400),
+		Player_Action.Seek_Queued,
+	)
+	testing.expect_value(t, player_shown_position(controls, 20), 30)
+
+	_, due := player_take_due_seek(&controls, 1400 + PLAYER_SEEK_SETTLE_MS - 1)
+	testing.expect(t, !due)
+	testing.expect(t, controls.seek_pending)
+
+	target, ok := player_take_due_seek(&controls, 1400 + PLAYER_SEEK_SETTLE_MS)
+	testing.expect(t, ok)
+	testing.expect_value(t, target, 30)
+	testing.expect(t, !controls.seek_pending)
+	testing.expect_value(t, player_shown_position(controls, 30), 30)
+
+	// Controls stay visible for 3 seconds after the last action, then auto-hide.
+	testing.expect(
+		t,
+		player_controls_visible(controls, false, false, 1400 + PLAYER_CONTROLS_TIMEOUT_MS - 1),
+	)
+	testing.expect(
+		t,
+		!player_controls_visible(controls, false, false, 1400 + PLAYER_CONTROLS_TIMEOUT_MS),
+	)
+	testing.expect(
+		t,
+		player_controls_visible(controls, true, false, 1400 + PLAYER_CONTROLS_TIMEOUT_MS),
+	)
+	testing.expect(
+		t,
+		player_controls_visible(controls, false, true, 1400 + PLAYER_CONTROLS_TIMEOUT_MS),
+	)
+
+}
+
+@(test)
 player_controls_leave_the_video_plane_visible :: proc(t: ^testing.T) {
 	surface := sdl.CreateSurface(1920, 1080, .RGBA32)
 	assert(surface != nil)
