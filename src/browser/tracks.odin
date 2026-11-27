@@ -179,7 +179,7 @@ track_layout :: proc(renderer: ^sdl.Renderer) {
 					{layout = {sizing = {clay.SizingGrow(), clay.SizingFit()}}},
 					) {label(text, 0, enabled ? TEXT : MUTED, .None)}
 					if track_selected(menu, row) {
-						tinted_icon(renderer, "app/icons/check.svg", TEXT, 24)
+						tinted_icon(renderer, .Check, TEXT, 24)
 					} else if clay.UI()(
 					{layout = {sizing = {clay.SizingFixed(24), clay.SizingFixed(24)}}},
 					) {}

@@ -120,7 +120,7 @@ setting_row :: proc(renderer: ^sdl.Renderer, column, index, row: int) {
 				backgroundColor = button_background(active && focus == .Settings, hovered, held),
 				cornerRadius = clay.CornerRadiusAll(10),
 			},
-			) {tinted_icon(renderer, step < 0 ? "app/icons/chevron-left.svg" : "app/icons/chevron-right.svg", hovered || held ? TEXT : MUTED, 24)}
+			) {tinted_icon(renderer, step < 0 ? .Chevron_left : .Chevron_right, hovered || held ? TEXT : MUTED, 24)}
 		}
 	}
 }
@@ -177,7 +177,7 @@ settings_dialog :: proc(renderer: ^sdl.Renderer) {
 					backgroundColor = button_background(false, hovered, held),
 					cornerRadius = clay.CornerRadiusAll(12),
 				},
-				) {tinted_icon(renderer, "app/icons/x.svg", hovered || held ? TEXT : MUTED, 24)}
+				) {tinted_icon(renderer, .X, hovered || held ? TEXT : MUTED, 24)}
 			}
 			if clay.UI()(
 			{layout = {sizing = {clay.SizingGrow(), clay.SizingFit()}, childGap = 20}},

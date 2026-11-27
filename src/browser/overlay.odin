@@ -11,6 +11,7 @@ Overlay_State :: struct {
 	saved_used:      int,
 	saved_pres:      sdl.FRect,
 	saved_images:    [dynamic]Cached_Image,
+	saved_icons:     [Icon]^sdl.Texture,
 	saved_hero_fade: ^sdl.Texture,
 	saved_fade:      ^sdl.Texture,
 	saved_spinner:   ^sdl.Texture,
@@ -33,6 +34,7 @@ overlay_begin :: proc(w, h: i32) -> (ov: Overlay_State, ok: bool) {
 	ov.saved_used = text_used
 	ov.saved_pres = text_presentation
 	ov.saved_images = images
+	ov.saved_icons = icon_textures
 	ov.saved_hero_fade = hero_fade
 	ov.saved_fade = player_fade_texture
 	ov.saved_spinner = spinner_texture
@@ -50,6 +52,7 @@ overlay_begin :: proc(w, h: i32) -> (ov: Overlay_State, ok: bool) {
 	font_scale = 0
 	text_presentation = {}
 	images = nil
+	icon_textures = {}
 	hero_fade = nil
 	player_fade_texture = nil
 	spinner_texture = nil
@@ -66,9 +69,6 @@ overlay_end :: proc(ov: ^Overlay_State) {
 	if ov.renderer == nil {return}
 	clear_texts()
 	clear_images()
-	if player_fade_texture !=
-	   nil {sdl.DestroyTexture(player_fade_texture); player_fade_texture = nil}
-	if spinner_texture != nil {sdl.DestroyTexture(spinner_texture); spinner_texture = nil}
 	if text_engine != nil {ttf.DestroyRendererTextEngine(text_engine)}
 
 	text_engine = ov.saved_engine
@@ -77,6 +77,7 @@ overlay_end :: proc(ov: ^Overlay_State) {
 	font_scale = 0
 	text_presentation = ov.saved_pres
 	images = ov.saved_images
+	icon_textures = ov.saved_icons
 	hero_fade = ov.saved_hero_fade
 	player_fade_texture = ov.saved_fade
 	spinner_texture = ov.saved_spinner

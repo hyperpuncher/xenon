@@ -225,12 +225,7 @@ draw_player :: proc(renderer: ^sdl.Renderer, view: Player_View) -> bool {
 				},
 			},
 			) {
-				icon := texture_for(
-					renderer,
-					view.paused ? "app/icons/play.svg" : "app/icons/pause.svg",
-					96,
-					96,
-				)
+				icon := icon_texture(renderer, view.paused ? .Play : .Pause)
 				if clay.UI(clay.ID("player-toggle"))(
 				{
 					layout = {
@@ -294,7 +289,7 @@ draw_player :: proc(renderer: ^sdl.Renderer, view: Player_View) -> bool {
 						backgroundColor = pressed(id) ? MUTED : (audio_menu.open || clay.PointerOver(id) ? FOCUS : clay.Color{}),
 						cornerRadius = clay.CornerRadiusAll(12),
 					},
-					) {tinted_icon(renderer, "app/icons/audio-lines.svg", TEXT, 40)}
+					) {tinted_icon(renderer, .Audio_lines, TEXT, 40)}
 				}
 				if len(subtitle_menu.options) > 0 {
 					id := clay.ID("player-subtitles")
@@ -307,7 +302,7 @@ draw_player :: proc(renderer: ^sdl.Renderer, view: Player_View) -> bool {
 						backgroundColor = pressed(id) ? MUTED : (subtitle_menu.open || clay.PointerOver(id) ? FOCUS : clay.Color{}),
 						cornerRadius = clay.CornerRadiusAll(12),
 					},
-					) {tinted_icon(renderer, "app/icons/captions.svg", subtitle_menu.selected >= 0 ? TEXT : MUTED, 40)}
+					) {tinted_icon(renderer, .Captions, subtitle_menu.selected >= 0 ? TEXT : MUTED, 40)}
 				}
 			}
 		}

@@ -207,8 +207,8 @@ layout :: proc(renderer: ^sdl.Renderer) {
 			for kind in ([]library.Kind{.Movie, .Series}) {
 				focused := tab == kind
 				hovered := clay.PointerOver(clay.ID("tab", u32(kind)))
-				file := kind == .Movie ? "app/icons/film.svg" : "app/icons/tv.svg"
-				texture := texture_for(renderer, file, 108, 108)
+				icon := kind == .Movie ? Icon.Film : .Tv
+				texture := icon_texture(renderer, icon)
 				if texture != nil {
 					color := focused || hovered ? TEXT : MUTED
 					_ = sdl.SetTextureColorMod(texture, u8(color[0]), u8(color[1]), u8(color[2]))
@@ -240,12 +240,7 @@ layout :: proc(renderer: ^sdl.Renderer) {
 				}
 			}
 			if clay.UI()({layout = {sizing = {clay.SizingGrow(), clay.SizingFit()}}}) {}
-			icon_button(
-				renderer,
-				clay.ID("settings-button"),
-				"app/icons/settings.svg",
-				focus == .Settings,
-			)
+			icon_button(renderer, clay.ID("settings-button"), .Settings, focus == .Settings)
 		}
 		if len(visible) == 0 {
 			if loading {centered_spinner(renderer)} else {label(notice != "" ? notice : "no items in this view", 1, MUTED)}

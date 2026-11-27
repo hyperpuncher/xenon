@@ -35,6 +35,7 @@ clear_images :: proc() {
 	if player_fade_texture !=
 	   nil {sdl.DestroyTexture(player_fade_texture); player_fade_texture = nil}
 	image_request_count = 0
+	clear_icons()
 	spinner_texture, spinner_visible = nil, false
 }
 
@@ -96,7 +97,6 @@ trim_images :: proc() {
 		}
 		if oldest < 0 {break}
 		entry := images[oldest]
-		if entry.texture == spinner_texture {spinner_texture = nil}
 		if entry.texture !=
 		   nil {bytes -= i64(entry.texture.w) * i64(entry.texture.h) * 4; sdl.DestroyTexture(entry.texture)}
 		delete(entry.path); unordered_remove(&images, oldest)
@@ -133,23 +133,10 @@ texture_for :: proc(
 		}
 		return nil
 	}
-	name := strings.clone_to_cstring(path)
-	defer delete(name)
+	data, err := os.read_entire_file(path, context.allocator)
+	defer delete(data)
 	surface: ^sdl.Surface
-	if strings.has_suffix(path, ".svg") {
-		io: ^sdl.IOStream
-		if data := embedded_icon(path); len(data) > 0 {
-			io = sdl.IOFromConstMem(raw_data(data), uint(len(data)))
-		} else {
-			io = sdl.IOFromFile(name, "rb")
-		}
-		if io != nil {surface = img.LoadSizedSVG_IO(io, width, height); _ = sdl.CloseIO(io)}
-		surface = prepare_image(surface, request)
-	} else {
-		data, err := os.read_entire_file(path, context.allocator)
-		if err == nil {surface = decode_image(data, request)}
-		delete(data)
-	}
+	if err == nil {surface = decode_image(data, request)}
 	defer if surface != nil {sdl.DestroySurface(surface)}
 	if surface == nil {fmt.eprintln("image:", path, sdl.GetError())}
 	return publish_image(renderer, request, surface)

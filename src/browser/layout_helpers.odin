@@ -34,7 +34,7 @@ rating_label :: proc(item: library.Item) -> string {
 
 rating :: proc(renderer: ^sdl.Renderer, value: string) {
 	if clay.UI()({layout = {childGap = 8, childAlignment = {y = .Center}}}) {
-		star := texture_for(renderer, "app/icons/star.svg", 48, 48)
+		star := icon_texture(renderer, .Star)
 		art(star, 24, 24)
 		label(value, 0, MUTED, .None)
 	}
@@ -49,7 +49,7 @@ button_background :: proc(active, hovered, held: bool) -> clay.Color {
 }
 
 // The 64x64 rounded icon button used by Settings and Sort.
-icon_button :: proc(renderer: ^sdl.Renderer, id: clay.ElementId, icon: string, active: bool) {
+icon_button :: proc(renderer: ^sdl.Renderer, id: clay.ElementId, icon: Icon, active: bool) {
 	hovered, held := clay.PointerOver(id), pressed(id)
 	if clay.UI(id)(
 	{
@@ -65,15 +65,15 @@ icon_button :: proc(renderer: ^sdl.Renderer, id: clay.ElementId, icon: string, a
 
 // Floating, rotating Lucide loading indicator.
 // Tint at draw time so one white SVG texture serves every state.
-tinted_icon :: proc(renderer: ^sdl.Renderer, file: string, color: clay.Color, size: f32) {
-	texture := texture_for(renderer, file, 96, 96)
+tinted_icon :: proc(renderer: ^sdl.Renderer, icon: Icon, color: clay.Color, size: f32) {
+	texture := icon_texture(renderer, icon)
 	if texture !=
 	   nil {_ = sdl.SetTextureColorMod(texture, u8(color[0]), u8(color[1]), u8(color[2]))}
 	art(texture, size, size)
 }
 
 centered_spinner :: proc(renderer: ^sdl.Renderer) {
-	spinner_texture = texture_for(renderer, "app/icons/loader-circle.svg", 96, 96)
+	spinner_texture = icon_texture(renderer, .Loader_circle)
 	spinner_visible = spinner_visible || spinner_texture != nil
 	if clay.UI()(
 	{

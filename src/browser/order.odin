@@ -5,10 +5,10 @@ import pref "../preferences"
 import "core:slice"
 import "core:strings"
 
-SORT_ICONS := [pref.Sort]string {
-	.Alphabetic  = "app/icons/arrow-down-a-z.svg",
-	.Newest      = "app/icons/calendar-arrow-down.svg",
-	.Last_Played = "app/icons/rotate-ccw-clock.svg",
+SORT_ICONS := [pref.Sort]Icon {
+	.Alphabetic  = .Arrow_down_a_z,
+	.Newest      = .Calendar_arrow_down,
+	.Last_Played = .Rotate_ccw_clock,
 }
 LIBRARY_SAVE_ERROR :: "Could not save library settings"
 

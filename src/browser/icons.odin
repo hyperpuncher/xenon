@@ -1,56 +1,65 @@
 package browser
 
-ICON_ARROW_DOWN_A_Z :: #load("../../app/icons/arrow-down-a-z.svg", string)
-ICON_AUDIO_LINES :: #load("../../app/icons/audio-lines.svg", string)
-ICON_CALENDAR_ARROW_DOWN :: #load("../../app/icons/calendar-arrow-down.svg", string)
-ICON_CAPTIONS :: #load("../../app/icons/captions.svg", string)
-ICON_CHECK :: #load("../../app/icons/check.svg", string)
-ICON_CHEVRON_LEFT :: #load("../../app/icons/chevron-left.svg", string)
-ICON_CHEVRON_RIGHT :: #load("../../app/icons/chevron-right.svg", string)
-ICON_FILM :: #load("../../app/icons/film.svg", string)
-ICON_LOADER_CIRCLE :: #load("../../app/icons/loader-circle.svg", string)
-ICON_PAUSE :: #load("../../app/icons/pause.svg", string)
-ICON_PLAY :: #load("../../app/icons/play.svg", string)
-ICON_ROTATE_CCW_CLOCK :: #load("../../app/icons/rotate-ccw-clock.svg", string)
-ICON_SETTINGS :: #load("../../app/icons/settings.svg", string)
-ICON_STAR :: #load("../../app/icons/star.svg", string)
-ICON_TV :: #load("../../app/icons/tv.svg", string)
-ICON_X :: #load("../../app/icons/x.svg", string)
+import sdl "vendor:sdl3"
+import img "vendor:sdl3/image"
 
-embedded_icon :: proc(path: string) -> string {
-	switch path {
-	case "app/icons/arrow-down-a-z.svg":
-		return ICON_ARROW_DOWN_A_Z
-	case "app/icons/audio-lines.svg":
-		return ICON_AUDIO_LINES
-	case "app/icons/calendar-arrow-down.svg":
-		return ICON_CALENDAR_ARROW_DOWN
-	case "app/icons/captions.svg":
-		return ICON_CAPTIONS
-	case "app/icons/check.svg":
-		return ICON_CHECK
-	case "app/icons/chevron-left.svg":
-		return ICON_CHEVRON_LEFT
-	case "app/icons/chevron-right.svg":
-		return ICON_CHEVRON_RIGHT
-	case "app/icons/film.svg":
-		return ICON_FILM
-	case "app/icons/loader-circle.svg":
-		return ICON_LOADER_CIRCLE
-	case "app/icons/pause.svg":
-		return ICON_PAUSE
-	case "app/icons/play.svg":
-		return ICON_PLAY
-	case "app/icons/rotate-ccw-clock.svg":
-		return ICON_ROTATE_CCW_CLOCK
-	case "app/icons/settings.svg":
-		return ICON_SETTINGS
-	case "app/icons/star.svg":
-		return ICON_STAR
-	case "app/icons/tv.svg":
-		return ICON_TV
-	case "app/icons/x.svg":
-		return ICON_X
+Icon :: enum {
+	Arrow_down_a_z,
+	Audio_lines,
+	Calendar_arrow_down,
+	Captions,
+	Check,
+	Chevron_left,
+	Chevron_right,
+	Film,
+	Loader_circle,
+	Pause,
+	Play,
+	Rotate_ccw_clock,
+	Settings,
+	Star,
+	Tv,
+	X,
+}
+
+ICON_DATA := [Icon]string {
+	.Arrow_down_a_z      = #load("../../app/icons/arrow-down-a-z.svg", string),
+	.Audio_lines         = #load("../../app/icons/audio-lines.svg", string),
+	.Calendar_arrow_down = #load("../../app/icons/calendar-arrow-down.svg", string),
+	.Captions            = #load("../../app/icons/captions.svg", string),
+	.Check               = #load("../../app/icons/check.svg", string),
+	.Chevron_left        = #load("../../app/icons/chevron-left.svg", string),
+	.Chevron_right       = #load("../../app/icons/chevron-right.svg", string),
+	.Film                = #load("../../app/icons/film.svg", string),
+	.Loader_circle       = #load("../../app/icons/loader-circle.svg", string),
+	.Pause               = #load("../../app/icons/pause.svg", string),
+	.Play                = #load("../../app/icons/play.svg", string),
+	.Rotate_ccw_clock    = #load("../../app/icons/rotate-ccw-clock.svg", string),
+	.Settings            = #load("../../app/icons/settings.svg", string),
+	.Star                = #load("../../app/icons/star.svg", string),
+	.Tv                  = #load("../../app/icons/tv.svg", string),
+	.X                   = #load("../../app/icons/x.svg", string),
+}
+
+icon_textures: [Icon]^sdl.Texture
+
+icon_texture :: proc(renderer: ^sdl.Renderer, icon: Icon) -> ^sdl.Texture {
+	slot := &icon_textures[icon]
+	if slot^ != nil {return slot^}
+	data := ICON_DATA[icon]
+	io := sdl.IOFromConstMem(raw_data(data), uint(len(data)))
+	if io == nil {return nil}
+	defer sdl.CloseIO(io)
+	surface := img.LoadSizedSVG_IO(io, 96, 96)
+	if surface == nil {return nil}
+	defer sdl.DestroySurface(surface)
+	slot^ = sdl.CreateTextureFromSurface(renderer, surface)
+	if slot^ != nil {_ = sdl.SetTextureBlendMode(slot^, sdl.BLENDMODE_BLEND)}
+	return slot^
+}
+
+clear_icons :: proc() {
+	for &texture in icon_textures {
+		if texture != nil {sdl.DestroyTexture(texture); texture = nil}
 	}
-	return ""
 }
