@@ -6,6 +6,7 @@ import subs "../subtitles"
 import queue "core:container/queue"
 import "core:fmt"
 import "core:strings"
+import sdl "vendor:sdl3"
 
 configured_subtitle: i32 = -2
 
@@ -76,5 +77,5 @@ poll_subtitles :: proc() {
 change_subtitle :: proc(index: i32) {
 	if !p.select_subtitle(session, index) {return}
 	// Use the existing in-place seek to refill the selected track at this frame.
-	seek_player(position)
+	_ = start_seek(position, sdl.GetTicks())
 }

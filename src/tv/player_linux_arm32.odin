@@ -131,19 +131,26 @@ start_player :: proc(start: f64, subtitle: i32 = -2) {
 	}
 }
 
-begin_seek :: proc(now: u64) {
+start_seek :: proc(target: f64, now: u64) -> bool {
+	if session == nil {return true}
 	if api != nil && !seeking_decoder {_ = pause(api)}
+	position, requested_start = target, target
 	seeking_decoder = true
 	subs.flush(&ui.subtitle_overlay)
 	sent_eos = false
+	seek_started_at = now
 	progress_at = now
+	if !p.seek(session, requested_start) {
+		play_error = "reader seek failed"
+		running = false
+		return false
+	}
+	return true
 }
 
 seek_player :: proc(target: f64) {
 	if session == nil {return}
-	now := sdl.GetTicks()
-	ui.player_queue_seek_to(&controls, target, duration, now)
-	begin_seek(now)
+	ui.player_queue_seek_to(&controls, target, duration, sdl.GetTicks())
 }
 
 open_decoder :: proc(info: p.Info) -> bool {
@@ -216,17 +223,8 @@ feed_track :: proc(track: int) -> bool {
 
 poll_player :: proc() {
 	if session == nil {return}
-	if controls.seek_pending {
-		now := sdl.GetTicks()
-		target, due := ui.player_take_due_seek(&controls, now)
-		if !due {return}
-		position, requested_start = target, target
-		seek_started_at = now
-		progress_at = now
-		if !p.seek(
-			session,
-			requested_start,
-		) {play_error = "reader seek failed"; running = false; return}
+	if target, due := ui.player_take_due_seek(&controls, sdl.GetTicks()); due {
+		if !start_seek(target, sdl.GetTicks()) {return}
 	}
 	if sync.atomic_load(&status.error) !=
 	   0 {play_error = "native decoder rejected the stream"; running = false; return}

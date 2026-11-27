@@ -350,7 +350,6 @@ run :: proc() -> bool {
 		if session != nil && running {
 			now := sdl.GetTicks()
 			buffering :=
-				controls.seek_pending ||
 				seeking_decoder ||
 				temporarily_playing ||
 				sync.atomic_load(&status.loaded) == 0 ||
