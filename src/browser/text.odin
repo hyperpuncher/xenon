@@ -66,10 +66,25 @@ finish_texts :: proc() {
 	resize(&text_slots, text_used)
 }
 
+presentation_pixels :: proc(rect: sdl.FRect) -> sdl.FRect {
+	return {
+		text_presentation.x + rect.x * font_scale,
+		text_presentation.y + rect.y * font_scale,
+		rect.w * font_scale,
+		rect.h * font_scale,
+	}
+}
+
 // Round the final translation, after logical scaling and letterboxing.
+text_pixel_origin :: proc(x, y: f32) -> sdl.FPoint {
+	origin := presentation_pixels({x, y, 0, 0})
+	return {math.round(origin.x), math.round(origin.y)}
+}
+
 draw_text :: proc(renderer: ^sdl.Renderer, text: ^ttf.Text, x, y: f32, clip: sdl.Rect) -> bool {
+	origin := text_pixel_origin(x, y)
 	if text_presentation == (sdl.FRect{0, 0, 1920, 1080}) {
-		return ttf.DrawRendererText(text, math.round(x), math.round(y))
+		return ttf.DrawRendererText(text, origin.x, origin.y)
 	}
 	if !sdl.SetRenderLogicalPresentation(renderer, 0, 0, .DISABLED) {return false}
 	clip := clip
@@ -84,10 +99,6 @@ draw_text :: proc(renderer: ^sdl.Renderer, text: ^ttf.Text, x, y: f32, clip: sdl
 	physical_clip := sdl.Rect{i32(left), i32(top), i32(right - left), i32(bottom - top)}
 	return(
 		sdl.SetRenderClipRect(renderer, &physical_clip) &&
-		ttf.DrawRendererText(
-			text,
-			math.round(text_presentation.x + x * font_scale),
-			math.round(text_presentation.y + y * font_scale),
-		) \
+		ttf.DrawRendererText(text, origin.x, origin.y) \
 	)
 }

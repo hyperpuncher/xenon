@@ -480,6 +480,12 @@ play_platform :: proc(req: Request) -> Result {
 	}
 	if font_error == nil {font_path = strings.concatenate({font_dir, "/Rubik-Medium.ttf"})}
 
+	// Registered before mpv_terminate_destroy so drm_egl_uninit tears down GL
+	// resources while gles_osd is still alive, then gles_osd_close frees CPU assets.
+	gles_osd: GLES_OSD
+	gles_osd_ok := kms && gles_osd_init(&gles_osd, is_pq)
+	defer if gles_osd_ok {gles_osd_close(&gles_osd)}
+
 	mpv := mpv_create()
 	if mpv == nil {
 		res.err = strings.clone("cannot create mpv instance")
@@ -590,6 +596,7 @@ play_platform :: proc(req: Request) -> Result {
 
 	controls: ui.Player_Controls
 	last_osd_sec: i64 = -1
+	last_spinner_ms: u64 = 0
 	published: [ui.OVERLAY_BANDS + 1]bool
 	started, paused := false, false
 
@@ -700,24 +707,27 @@ play_platform :: proc(req: Request) -> Result {
 			visible := ui.player_controls_visible(controls, paused, buffering, now)
 			shown_pos := ui.player_shown_position(controls, res.position)
 			cur_sec := i64(shown_pos)
+			spinner_tick := gles_osd_ok && buffering && now - last_spinner_ms >= 33
 			if controls.dirty ||
 			   visible != controls.visible ||
+			   spinner_tick ||
 			   (visible && cur_sec != last_osd_sec) {
 				controls.visible = visible
 				controls.dirty = false
 				last_osd_sec = cur_sec
-				push_osd_overlay(
-					mpv,
-					&ov,
-					&published,
-					ui.Player_View {
-						position = shown_pos,
-						duration = res.duration,
-						paused = paused,
-						loading = buffering,
-						visible = visible,
-					},
-				)
+				if spinner_tick {last_spinner_ms = now}
+				view := ui.Player_View {
+					position = shown_pos,
+					duration = res.duration,
+					paused   = paused,
+					loading  = buffering,
+					visible  = visible,
+				}
+				if gles_osd_ok {
+					gles_osd_push(&gles_osd, ov.renderer, view)
+				} else {
+					push_osd_overlay(mpv, &ov, &published, view)
+				}
 			}
 		}
 		// Show the seek preview before sending the settled jump to mpv.

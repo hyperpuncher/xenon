@@ -198,6 +198,13 @@ draw_player :: proc(
 		if view.visible && !player_fade(renderer) {return false}
 	}
 	if !subs.draw(&subtitle_overlay, renderer) {return false}
+	return render_commands(renderer, player_layout(renderer, view))
+}
+
+player_layout :: proc(
+	renderer: ^sdl.Renderer,
+	view: Player_View,
+) -> clay.ClayArray(clay.RenderCommand) {
 	clay.BeginLayout()
 	if clay.UI(clay.ID("player"))(
 	{
@@ -312,5 +319,5 @@ draw_player :: proc(
 		}
 	}
 	if view.visible {track_layout(renderer)}
-	return render_commands(renderer, clay.EndLayout(0))
+	return clay.EndLayout(0)
 }
