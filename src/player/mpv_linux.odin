@@ -627,7 +627,7 @@ play_platform :: proc(req: Request) -> Result {
 					_ = mpv_set_property_string(mpv, "pause", "no")
 				case .Pause:
 					_ = mpv_set_property_string(mpv, "pause", "yes")
-				case .Seek_Queued, .None:
+				case .None:
 				}
 			}
 

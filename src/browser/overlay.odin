@@ -9,7 +9,6 @@ Overlay_State :: struct {
 	saved_engine:    ^ttf.TextEngine,
 	saved_slots:     [dynamic]Text_Slot,
 	saved_used:      int,
-	saved_scale:     f32,
 	saved_pres:      sdl.FRect,
 	saved_images:    [dynamic]Cached_Image,
 	saved_hero_fade: ^sdl.Texture,
@@ -32,7 +31,6 @@ overlay_begin :: proc(w, h: i32) -> (ov: Overlay_State, ok: bool) {
 	ov.saved_engine = text_engine
 	ov.saved_slots = text_slots
 	ov.saved_used = text_used
-	ov.saved_scale = font_scale
 	ov.saved_pres = text_presentation
 	ov.saved_images = images
 	ov.saved_hero_fade = hero_fade

@@ -23,7 +23,7 @@ handle_remote :: proc(key: sdl.Keycode, repeated: bool) {
 		set_paused(false)
 	case .Pause:
 		set_paused(true)
-	case .Seek_Queued, .None:
+	case .None:
 	}
 }
 

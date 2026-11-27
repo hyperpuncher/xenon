@@ -150,7 +150,8 @@ start_seek :: proc(target: f64, now: u64) -> bool {
 
 seek_player :: proc(target: f64) {
 	if session == nil {return}
-	ui.player_queue_seek_to(&controls, target, duration, sdl.GetTicks())
+	clamped := duration > 0 ? ui.seek_position(target, 0, duration) : max(0, target)
+	ui.player_queue_seek_to(&controls, clamped, sdl.GetTicks())
 }
 
 open_decoder :: proc(info: p.Info) -> bool {

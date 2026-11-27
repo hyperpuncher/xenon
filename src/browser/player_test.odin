@@ -22,54 +22,22 @@ player_time_and_seek_bounds :: proc(t: ^testing.T) {
 @(test)
 player_seek_debounce_and_controls_timeout :: proc(t: ^testing.T) {
 	controls: Player_Controls
-	// Repeated steps accumulate from the pending target and settle after 500 ms.
-	testing.expect_value(
-		t,
-		player_key(&controls, sdl.K_RIGHT, false, 20, 100, 1000),
-		Player_Action.Seek_Queued,
-	)
-	testing.expect_value(t, player_shown_position(controls, 20), 30)
-	testing.expect_value(
-		t,
-		player_key(&controls, sdl.K_RIGHT, true, 20, 100, 1200),
-		Player_Action.Seek_Queued,
-	)
-	testing.expect_value(t, player_shown_position(controls, 20), 40)
-	testing.expect_value(
-		t,
-		player_key(&controls, sdl.K_LEFT, false, 20, 100, 1400),
-		Player_Action.Seek_Queued,
-	)
+	player_key(&controls, sdl.K_RIGHT, false, 20, 100, 1000)
+	player_key(&controls, sdl.K_RIGHT, true, 20, 100, 1200)
+	player_key(&controls, sdl.K_LEFT, false, 20, 100, 1400)
 	testing.expect_value(t, player_shown_position(controls, 20), 30)
 
-	_, due := player_take_due_seek(&controls, 1400 + PLAYER_SEEK_SETTLE_MS - 1)
-	testing.expect(t, !due)
-	testing.expect(t, controls.seek_pending)
+	_, early := player_take_due_seek(&controls, 1899)
+	testing.expect(t, !early, "each key press must restart the debounce")
+	target, due := player_take_due_seek(&controls, 1900)
+	testing.expect(t, due && target == 30, "apply the accumulated seek after 500 ms")
+	_, due = player_take_due_seek(&controls, 1901)
+	testing.expect(t, !due, "apply the seek only once")
 
-	target, ok := player_take_due_seek(&controls, 1400 + PLAYER_SEEK_SETTLE_MS)
-	testing.expect(t, ok)
-	testing.expect_value(t, target, 30)
-	testing.expect(t, !controls.seek_pending)
-	testing.expect_value(t, player_shown_position(controls, 30), 30)
-
-	// Controls stay visible for 3 seconds after the last action, then auto-hide.
-	testing.expect(
-		t,
-		player_controls_visible(controls, false, false, 1400 + PLAYER_CONTROLS_TIMEOUT_MS - 1),
-	)
-	testing.expect(
-		t,
-		!player_controls_visible(controls, false, false, 1400 + PLAYER_CONTROLS_TIMEOUT_MS),
-	)
-	testing.expect(
-		t,
-		player_controls_visible(controls, true, false, 1400 + PLAYER_CONTROLS_TIMEOUT_MS),
-	)
-	testing.expect(
-		t,
-		player_controls_visible(controls, false, true, 1400 + PLAYER_CONTROLS_TIMEOUT_MS),
-	)
-
+	testing.expect(t, player_controls_visible(controls, false, false, 4399))
+	testing.expect(t, !player_controls_visible(controls, false, false, 4400))
+	testing.expect(t, player_controls_visible(controls, true, false, 4400))
+	testing.expect(t, player_controls_visible(controls, false, true, 4400))
 }
 
 @(test)

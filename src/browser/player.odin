@@ -21,7 +21,6 @@ Player_Action :: enum {
 	Pause,
 	Back,
 	Stop,
-	Seek_Queued,
 }
 
 Player_Controls :: struct {
@@ -80,19 +79,11 @@ player_shown_position :: proc(c: Player_Controls, position: f64) -> f64 {
 	return c.seek_pending ? c.seek_target : max(0, position)
 }
 
-player_queue_seek_to :: proc(c: ^Player_Controls, target, duration: f64, now: u64) {
-	c.seek_target = duration > 0 ? seek_position(target, 0, duration) : max(0, target)
+player_queue_seek_to :: proc(c: ^Player_Controls, target: f64, now: u64) {
+	c.seek_target = target
 	c.seek_pending = true
 	c.seek_at = now
 	player_show_controls(c, now)
-}
-
-player_queue_seek :: proc(c: ^Player_Controls, position, offset, duration: f64, now: u64) -> bool {
-	base := c.seek_pending ? c.seek_target : position
-	target := seek_position(base, offset, duration)
-	if target == base && !c.seek_pending {return false}
-	player_queue_seek_to(c, target, duration, now)
-	return true
 }
 
 player_take_due_seek :: proc(c: ^Player_Controls, now: u64) -> (target: f64, ok: bool) {
@@ -112,38 +103,35 @@ player_key :: proc(
 		player_show_controls(c, now)
 		return .None
 	}
+	action: Player_Action
 	switch key {
 	case sdl.K_MEDIA_STOP:
 		return repeated ? .None : .Stop
 	case sdl.K_ESCAPE, sdl.K_AC_BACK:
 		return repeated ? .None : .Back
-	case sdl.K_RETURN, sdl.K_KP_ENTER, sdl.K_SPACE, sdl.K_MEDIA_PLAY_PAUSE:
-		player_show_controls(c, now)
-		return repeated ? .None : .Toggle_Pause
-	case sdl.K_MEDIA_PLAY:
-		player_show_controls(c, now)
-		return repeated ? .None : .Play
-	case sdl.K_MEDIA_PAUSE:
-		player_show_controls(c, now)
-		return repeated ? .None : .Pause
-	case sdl.K_LEFT, sdl.K_MEDIA_REWIND:
-		if player_queue_seek(c, position, -PLAYER_SEEK_STEP_SECONDS, duration, now) {
-			return .Seek_Queued
-		}
-		player_show_controls(c, now)
-	case sdl.K_RIGHT, sdl.K_MEDIA_FAST_FORWARD:
-		if player_queue_seek(c, position, PLAYER_SEEK_STEP_SECONDS, duration, now) {
-			return .Seek_Queued
-		}
-		player_show_controls(c, now)
 	case sdl.K_I:
 		if !repeated {
 			if now < c.until {player_hide_controls(c)} else {player_show_controls(c, now)}
 		}
-	case:
-		player_show_controls(c, now)
+		return .None
+	case sdl.K_RETURN, sdl.K_KP_ENTER, sdl.K_SPACE, sdl.K_MEDIA_PLAY_PAUSE:
+		action = .Toggle_Pause
+	case sdl.K_MEDIA_PLAY:
+		action = .Play
+	case sdl.K_MEDIA_PAUSE:
+		action = .Pause
+	case sdl.K_LEFT, sdl.K_MEDIA_REWIND, sdl.K_RIGHT, sdl.K_MEDIA_FAST_FORWARD:
+		backward := key == sdl.K_LEFT || key == sdl.K_MEDIA_REWIND
+		offset := backward ? -PLAYER_SEEK_STEP_SECONDS : PLAYER_SEEK_STEP_SECONDS
+		base := c.seek_pending ? c.seek_target : position
+		target := seek_position(base, offset, duration)
+		if target != base || c.seek_pending {
+			player_queue_seek_to(c, target, now)
+			return .None
+		}
 	}
-	return .None
+	player_show_controls(c, now)
+	return repeated ? .None : action
 }
 
 // Smooth, dithered fade. Tile at pixel scale to avoid visible bands.
