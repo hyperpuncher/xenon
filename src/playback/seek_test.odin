@@ -39,13 +39,17 @@ seek_wakes_a_full_reader_and_applies_the_latest_target :: proc(t: ^testing.T) {
 	if !testing.expect(t, wait_until_buffered(s, 24)) {return}
 	sync.mutex_lock(&s.mutex)
 	testing.expect_value(t, s.error, 0)
-	testing.expect_value(t, s.start, f64(5))
 	for &packets in s.packets[:2] {
-		testing.expect(t, queue.len(packets) > 0)
-		if queue.len(packets) > 0 {
-			testing.expect(t, queue.front(&packets).info.pts <= 5)
-			testing.expect(t, queue.back(&packets).info.pts <= 25)
+		if !testing.expect(t, queue.len(packets) > 0) {continue}
+		// The fixture has a keyframe every three seconds. A seek to five
+		// can preroll from the second segment, but must not leak the first.
+		for i in 0 ..< queue.len(packets) {
+			pts := queue.get(&packets, i).info.pts
+			if !testing.expect(t, 2.9 <= pts && pts <= 25, "packet outside final seek window") {
+				break
+			}
 		}
+		testing.expect(t, queue.front(&packets).info.pts <= 5)
 	}
 	sync.mutex_unlock(&s.mutex)
 }
