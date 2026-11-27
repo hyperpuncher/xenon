@@ -48,6 +48,10 @@ just install webos
 ODROID builds read libraries from the sysroot, not from another project.
 Use `FFMPEG_AMLOGIC_PREFIX` if libmpv is staged separately. The ODROID
 payload includes this libmpv for Xenon only. The other libraries stay on the device.
+
+Before building and staging mpv 0.42.0, apply
+[the DTS-HD resume patch](patches/mpv-dts-hd-resume.patch).
+
 webOS builds and diagnostics use the `ares` tools on PATH. Only TV installation
 uses the patched `ares-install` from `just setup-webos`, to avoid an SSH
 transfer issue with the stock CLI.
