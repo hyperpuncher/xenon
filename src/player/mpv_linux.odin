@@ -232,12 +232,12 @@ priority_langs :: proc(order: pref.Priority) -> string {
 
 
 @(private)
-mpv_cmd :: proc(mpv: ^MPV_Handle, args: ..cstring) {
+mpv_cmd :: proc(mpv: ^MPV_Handle, args: ..cstring) -> c.int {
 	buf: [14]cstring
 	n := min(len(args), len(buf) - 1)
 	for i in 0 ..< n {buf[i] = args[i]}
 	buf[n] = nil
-	_ = mpv_command(mpv, raw_data(buf[:]))
+	return mpv_command(mpv, raw_data(buf[:]))
 }
 
 @(private)
@@ -246,6 +246,30 @@ mpv_prop_str :: proc(mpv: ^MPV_Handle, name: cstring) -> string {
 	if s == nil {return ""}
 	defer mpv_free(rawptr(s))
 	return strings.clone(string(s))
+}
+
+@(private)
+load_external_subtitles :: proc(
+	mpv: ^MPV_Handle,
+	subtitles: []External_Sub,
+	order: pref.Priority,
+) {
+	if len(subtitles) == 0 {return}
+	current := mpv_prop_str(mpv, "current-tracks/sub/lang")
+	defer delete(current)
+	best := pref.rank(order, current)
+	// A sidecar wins a language tie, but the first successful sidecar keeps its place.
+	external_selected := false
+	for sub in subtitles {
+		rank := pref.rank(order, sub.lang)
+		prefer := rank > 0 && (rank > best || (rank == best && !external_selected))
+		url := strings.clone_to_cstring(sub.url, context.temp_allocator)
+		title := strings.clone_to_cstring(sub.title, context.temp_allocator)
+		lang := strings.clone_to_cstring(sub.lang, context.temp_allocator)
+		if mpv_cmd(mpv, "sub-add", url, prefer ? "select" : "auto", title, lang) >= 0 && prefer {
+			best, external_selected = rank, true
+		}
+	}
 }
 
 @(private)
@@ -698,16 +722,7 @@ play_platform :: proc(req: Request) -> Result {
 				}
 			case .FILE_LOADED:
 				loaded = true
-				for sub in req.subtitles {
-					surl := strings.clone_to_cstring(sub.url, context.temp_allocator)
-					stitle := strings.clone_to_cstring(sub.title, context.temp_allocator)
-					if sub.lang != "" {
-						slang_c := strings.clone_to_cstring(sub.lang, context.temp_allocator)
-						mpv_cmd(mpv, "sub-add", surl, "auto", stitle, slang_c)
-					} else {
-						mpv_cmd(mpv, "sub-add", surl, "auto", stitle)
-					}
-				}
+				load_external_subtitles(mpv, req.subtitles, ui.preferences.subtitles)
 				if kms {
 					populate_tracks(mpv)
 					controls.dirty = true
