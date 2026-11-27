@@ -80,12 +80,8 @@ read_library_config_bytes :: proc(explicit_path: string) -> ([]u8, bool) {
 			}
 		}
 	}
-	for candidate in ([]string{"library.json", "app/tv/library.json"}) {
-		if data, err := os.read_entire_file(candidate, context.allocator); err == nil {
-			return data, true
-		}
-	}
-	return nil, false
+	data, err := os.read_entire_file("library.json", context.allocator)
+	return data, err == nil
 }
 
 start_library :: proc(config_path: string = "") {

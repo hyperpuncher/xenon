@@ -17,7 +17,7 @@ the interface lets Odin call the installed LG C++ library without copying a
 C++ object or `std::string` layout into Odin. it contains no reader, network,
 queue, or player control logic.
 
-`just tv-build` compiles a separate, replaceable shared library with the
+`just build webos` compiles a separate, replaceable shared library with the
 webOS SDK headers and compiler. the TV supplies `libplayerAPIs.so.1` and
 the C++ runtime. neither is copied into the package or replaced.
 

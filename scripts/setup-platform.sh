@@ -43,17 +43,6 @@ cmake -S "$root/src/zlib" -B "$root/build/zlib" -G Ninja \
 	-DCMAKE_C_FLAGS="$cflags" -DZLIB_BUILD_TESTING=OFF
 cmake --build "$root/build/zlib" --parallel "$jobs"
 DESTDIR="$sysroot" cmake --install "$root/build/zlib"
-# OpenSSL 4.1 generates this header even with no-apps in an out-of-tree build.
-mkdir -p "$root/build/openssl/apps/include"
-(
-	cd "$root/build/openssl"
-	"$root/src/openssl/Configure" linux-armv4 shared no-tests no-apps no-docs no-module \
-		--cross-compile-prefix="$sdk/bin/arm-webos-linux-gnueabi-" \
-		--prefix=/usr --libdir=lib --openssldir=/etc/ssl \
-		-march=armv7-a -mfpu=neon -mfloat-abi=softfp
-	make -j"$jobs"
-	make DESTDIR="$sysroot" install_sw
-)
 cmake -S scripts/platform -B "$root/build/platform" -G Ninja \
 	-DSOURCE_ROOT="$root/src" -DCMAKE_SYSTEM_NAME=Linux \
 	-DCMAKE_TOOLCHAIN_FILE="$sdk/share/buildroot/toolchainfile.cmake" \
@@ -65,7 +54,7 @@ for library in SDL:SDL3 SDL_ttf:SDL3_ttf SDL_image:SDL3_image; do
 	name=${library#*:}
 	cp -L "$root/build/platform/$component/lib$name.so.0" "$platform/runtime/"
 done
-for library in libwayland-client.so.0 libwayland-cursor.so.0 libffi.so.8 libxkbcommon.so.0 libssl.so.4 libcrypto.so.4 libz.so.1; do
+for library in libwayland-client.so.0 libwayland-cursor.so.0 libffi.so.8 libxkbcommon.so.0 libz.so.1; do
 	cp -L "$sysroot/usr/lib/$library" "$platform/runtime/"
 done
 for library in libgcc_s.so.1 libatomic.so.1; do
@@ -73,7 +62,6 @@ for library in libgcc_s.so.1 libatomic.so.1; do
 done
 "$sdk/bin/arm-webos-linux-gnueabi-strip" --strip-unneeded "$platform"/runtime/*.so.*
 mkdir -p "$platform/licenses"
-cp "$root/src/openssl/LICENSE.txt" "$platform/licenses/OpenSSL.txt"
 cp "$root/src/zlib/LICENSE" "$platform/licenses/zlib.txt"
 for component in SDL SDL_ttf SDL_image; do
 	cp "$root/src/$component/LICENSE.txt" "$platform/licenses/$component.txt"

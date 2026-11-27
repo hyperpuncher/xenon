@@ -25,10 +25,36 @@ just check
 just test
 ```
 
-TV builds use this project's pinned tools and libraries in `.cache/toolchain`.
-setup and builds do not access the TV.
+## build and install
+
+`just build` builds the local Linux binary. Device builds only write local
+artifacts; install copies an existing artifact and does not launch it.
 
 ```sh
-just tv-setup
-just tv-build
+# ODROID: install sdl3_ttf with pacman, then sync the ARM64 sysroot.
+# Include /opt/ffmpeg-amlogic from the device for hardware-enabled libmpv.
+ARM64_SYSROOT=/path/to/odroid-sysroot just build odroid
+just install odroid
+
+# webOS: prepare the pinned SDK and runtime once, then build the IPK.
+just setup-webos
+just build webos
+just install webos
 ```
+
+ODROID builds read libraries from the sysroot, not from another project.
+Use `FFMPEG_AMLOGIC_PREFIX` only if libmpv is staged separately.
+webOS builds and diagnostics use the `ares` tools on PATH. Only TV installation
+uses the patched `ares-install` from `just setup-webos`, to avoid an SSH
+transfer issue with the stock CLI.
+
+The ODROID payload is in `build/odroid/`; the TV package is
+`build/webos/xenon.ipk`. Builds embed fonts and UI icons. The desktop entry,
+launcher icons, and license notices are separate files for the OS and users.
+
+Set up the library separately. On Linux, put a copy of
+[the example config](app/library.example.json) in
+`~/.config/xenon/library.json`. On webOS, put it in
+`/media/developer/xenon/library.json`. The installer preserves an existing TV
+config and copies the old packaged config there on upgrade if needed.
+Leave the NFS version out of the URL to use libnfs’s default (NFSv3).

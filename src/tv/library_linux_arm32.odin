@@ -38,7 +38,8 @@ loaded_series: [dynamic]string // Borrowed catalog directory names, not a second
 start_library :: proc() {
 	ui.play_enabled, ui.async_images, ui.loading = true, true, true
 	ui.request_episodes = request_series
-	data, err := os.read_entire_file("library.json", context.allocator)
+	data, err := os.read_entire_file("/media/developer/xenon/library.json", context.allocator)
+	if err != nil {data, err = os.read_entire_file("library.json", context.allocator)}
 	if err != nil {ui.loading = false; ui.notice = "cannot read library.json"; return}
 	defer delete(data)
 	if json.unmarshal(data, &library_config) != nil ||

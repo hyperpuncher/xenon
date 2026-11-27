@@ -1,54 +1,63 @@
-export PATH := "node_modules/.bin:" + env_var("PATH")
-
 app_id := `jq -r .id app/tv/appinfo.json`
 
 default:
 	@just --list
 
-clay:
-	mkdir -p build vendor/clay/linux
-	cc -c src/native/clay.c -std=c11 -O2 -o build/clay.o
-	ar rcs vendor/clay/linux/clay.a build/clay.o
+[private]
+_clay:
+	bash scripts/build-clay.sh
 
 fmt:
 	odinfmt src -w
 	odinfmt vendor/clay -w
 
-check: clay
+check: _clay
 	odin check src -vet
 	odin check src/catalog -vet
 	odin check src/probe -vet
 
-build: clay
-	odin build src -vet -out:build/xenon
+# Build an artifact without accessing a device.
+build platform="linux":
+	#!/usr/bin/env bash
+	set -euo pipefail
+	case {{quote(platform)}} in
+		linux)
+			just _clay
+			odin build src -vet -out:build/linux/xenon
+			;;
+		odroid) bash scripts/build-odroid.sh ;;
+		webos) bash scripts/build-tv.sh ;;
+		*) echo 'expected linux, odroid, or webos' >&2; exit 2 ;;
+	esac
 
-# Cross-compile xenon for ODROID-N2 (linux_arm64).
-odroid-build:
-	./scripts/build-odroid.sh
-
-# Build and deploy xenon to ODROID-N2.
-odroid-deploy target="odroid": odroid-build
-	./scripts/deploy-odroid.sh {{quote(target)}}
+# Install an existing artifact without rebuilding or launching it.
+install platform device="":
+	#!/usr/bin/env bash
+	set -euo pipefail
+	case {{quote(platform)}} in
+		odroid) bash scripts/install-odroid.sh {{quote(device)}} ;;
+		webos) bash scripts/install-webos.sh {{quote(device)}} ;;
+		*) echo 'expected odroid or webos' >&2; exit 2 ;;
+	esac
 
 # Preview the mounted library. Does not access the TV.
 dev root:
 	just build
-	build/xenon {{quote(root)}}
+	build/linux/xenon {{quote(root)}}
 
 # Save a PNG with the real offscreen UI. Does not access the TV.
 snapshot root output:
 	just build
-	build/xenon {{quote(root)}} --snapshot {{quote(output)}}
+	build/linux/xenon {{quote(root)}} --snapshot {{quote(output)}}
 
 # Inspect server-generated NFO files without SDL or TV access.
 catalog root:
 	mkdir -p build
 	odin run src/catalog -out:build/catalog -- {{quote(root)}}
 
-test:
+test: _clay
 	mkdir -p build
 	odin test src -all-packages -vet -out:build/xenon-test -define:ODIN_TEST_THREADS=1
-	odin test src/progress -vet -out:build/progress-test -define:ODIN_TEST_THREADS=1
 	odin test src/tv -vet -out:build/native-request-test -define:ODIN_TEST_THREADS=1
 	bash scripts/test-reader.sh
 
@@ -57,26 +66,16 @@ probe source position="0" audio="-1":
 	mkdir -p build
 	odin run src/probe -vet -out:build/probe -- {{quote(source)}} {{quote(position)}} {{quote(audio)}}
 
-# Build this project’s pinned webOS tools and libraries. Does not access the TV.
-tv-setup:
+# Prepare the pinned webOS toolchain without accessing the TV.
+setup-webos:
+	bash scripts/setup-webos.sh
 	bun install --frozen-lockfile
-	bash scripts/setup-toolchain.sh
-	bash scripts/setup-platform.sh
-	bash scripts/setup-nfs.sh
-	bash scripts/setup-subtitles.sh
 
-tv-check:
+check-webos:
 	bash -c 'source scripts/tv-env.sh; "$compiler" check src/tv -target:linux_arm32 -vet'
 
-tv-probe:
+probe-webos:
 	bash scripts/build-probe.sh
-
-tv-build:
-	bash scripts/build-tv.sh
-
-# Build and install on the TV without launching the app.
-tv-deploy device="tv-ssh": tv-build
-	ares-install -d {{quote(device)}} build/org.hyperpuncher.xenon_0.1.0_arm.ipk
 
 tv-run device="tv-ssh":
 	ares-launch -d {{quote(device)}} {{app_id}}
