@@ -177,7 +177,7 @@ desktop :: proc(root: string, output: string = "") -> bool {
 		renderer = sdl.CreateSoftwareRenderer(surface)
 	} else {
 		if !sdl.CreateWindowAndRenderer(
-			"xenon · library preview",
+			"xenon • library preview",
 			1280,
 			720,
 			{.RESIZABLE, .HIGH_PIXEL_DENSITY},

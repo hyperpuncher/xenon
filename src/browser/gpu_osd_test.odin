@@ -22,7 +22,7 @@ gpu_osd_builds_full_player_and_reuses_asset_slots :: proc(t: ^testing.T) {
 	assert(ok)
 	defer overlay_end(&ov)
 
-	append(&subtitle_menu.options, Track_Option{1, strings.clone("ENG · Dialogue"), true})
+	append(&subtitle_menu.options, Track_Option{1, strings.clone("ENG • Dialogue"), true})
 	subtitle_menu.selected = 1
 	open_track_menu(&subtitle_menu)
 	defer clear_track_menu(&subtitle_menu)

@@ -17,14 +17,14 @@ poll_audio :: proc() {
 	for track in session.info.audio_tracks {
 		code, owned := language_code(track.language)
 		label := fmt.aprintf(
-			"%s · %s · %d ch%s%s%s%s",
+			"%s • %s • %d ch%s%s%s%s",
 			code,
 			track.codec,
 			track.channels,
-			track.original ? " · Original" : (track.default ? " · File default" : ""),
-			track.title == "" ? "" : " · ",
+			track.original ? " • Original" : (track.default ? " • File default" : ""),
+			track.title == "" ? "" : " • ",
 			track.title,
-			track.supported ? "" : " · Not supported",
+			track.supported ? "" : " • Not supported",
 		)
 		if owned {delete(code)}
 		append(&ui.audio_menu.options, ui.Track_Option{track.index, label, track.supported})

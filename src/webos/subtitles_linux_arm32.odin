@@ -99,12 +99,12 @@ setup_subtitles :: proc() {
 	for track in info.subtitles {
 		code, owned := language_code(track.language)
 		label := fmt.aprintf(
-			"%s · %s%s%s%s",
+			"%s • %s%s%s%s",
 			code,
 			track.codec,
-			track.title == "" ? "" : " · ",
+			track.title == "" ? "" : " • ",
 			track.title,
-			track.kind == .Unsupported ? " · Not supported" : "",
+			track.kind == .Unsupported ? " • Not supported" : "",
 		)
 		if owned {delete(code)}
 		append(
@@ -119,10 +119,10 @@ setup_subtitles :: proc() {
 		code, owned := language_code(sub.lang)
 		supported := p.sidecar_format(sub.url) != nil
 		label := fmt.aprintf(
-			"%s · %s · External%s",
+			"%s • %s • External%s",
 			code,
 			sub.title,
-			supported ? "" : " · Not supported",
+			supported ? "" : " • Not supported",
 		)
 		if owned {delete(code)}
 		id := FIRST_SIDECAR - i32(i)

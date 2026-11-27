@@ -304,17 +304,17 @@ populate_tracks :: proc(mpv: ^MPV_Handle) {
 				&ch,
 			)
 			if title != "" {
-				label = fmt.aprintf("%s · %s", code, title)
+				label = fmt.aprintf("%s • %s", code, title)
 			} else if ch > 0 && codec != "" {
 				label = fmt.aprintf(
-					"%s · %s %dch",
+					"%s • %s %dch",
 					code,
 					strings.to_upper(codec, context.temp_allocator),
 					ch,
 				)
 			} else if codec != "" {
 				label = fmt.aprintf(
-					"%s · %s",
+					"%s • %s",
 					code,
 					strings.to_upper(codec, context.temp_allocator),
 				)
@@ -328,10 +328,10 @@ populate_tracks :: proc(mpv: ^MPV_Handle) {
 			if selected != 0 {ui.audio_menu.selected = i32(id)}
 		} else {
 			if title != "" {
-				label = fmt.aprintf("%s · %s", code, title)
+				label = fmt.aprintf("%s • %s", code, title)
 			} else if codec != "" {
 				label = fmt.aprintf(
-					"%s · %s",
+					"%s • %s",
 					code,
 					strings.to_upper(codec, context.temp_allocator),
 				)
