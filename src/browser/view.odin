@@ -25,7 +25,7 @@ open_font :: proc(style: int) -> ^ttf.Font {
 	properties := sdl.CreateProperties()
 	if properties == 0 {_ = sdl.CloseIO(io); return nil}
 	defer sdl.DestroyProperties(properties)
-	// Geist's sixth named instance is SemiBold (600), as used in leantube.
+	// Geist's sixth named instance is SemiBold (600).
 	if !sdl.SetPointerProperty(properties, ttf.PROP_FONT_CREATE_IOSTREAM_POINTER, io) ||
 	   !sdl.SetBooleanProperty(
 			   properties,
@@ -603,7 +603,7 @@ runtime_label :: proc(value: string) -> string {
 	return fmt.tprintf("%d hr %d min", minutes / 60, minutes % 60)
 }
 
-// Use leantube's measured-line approach for a three-line description.
+// Measure wrapped lines for a three-line description.
 plot_excerpt :: proc(text: string) -> string {
 	if plot_source == text {return plot_display}
 	delete(plot_source); delete(plot_display)
@@ -627,7 +627,7 @@ make_plot_excerpt :: proc(text: string) -> string {
 	return strings.concatenate({text[:line.offset], ending})
 }
 
-// As in leantube, fit UTF-8 text with SDL_ttf measurements.
+// Fit UTF-8 text with SDL_ttf measurements.
 fit_text :: proc(
 	font: ^ttf.Font,
 	text: string,

@@ -2,7 +2,7 @@
 
 #include <StarfishMediaAPIs.h>
 
-// Added for LeanTube: query the installed capabilities without exporting C++ types.
+// Query the installed capabilities without exporting C++ types.
 namespace smp { namespace util {
 bool getMaxVideoResolution(std::string, int32_t *, int32_t *, int32_t *) __attribute__((weak));
 } }

@@ -146,7 +146,7 @@ player_key :: proc(
 	return .None
 }
 
-// LeanTube's smooth, dithered fade. Tile at pixel scale to avoid visible bands.
+// Smooth, dithered fade. Tile at pixel scale to avoid visible bands.
 player_fade :: proc(renderer: ^sdl.Renderer) -> bool {
 	height :: 320
 	if player_fade_texture == nil {

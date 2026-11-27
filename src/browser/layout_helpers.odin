@@ -63,7 +63,7 @@ icon_button :: proc(renderer: ^sdl.Renderer, id: clay.ElementId, icon: string, a
 	) {tinted_icon(renderer, icon, TEXT, 40)}
 }
 
-// Same floating, rotating Lucide indicator as LeanTube.
+// Floating, rotating Lucide loading indicator.
 // Tint at draw time so one white SVG texture serves every state.
 tinted_icon :: proc(renderer: ^sdl.Renderer, file: string, color: clay.Color, size: f32) {
 	texture := texture_for(renderer, file, 96, 96)

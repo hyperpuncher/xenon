@@ -4,7 +4,7 @@ import clay "../../vendor/clay"
 import "core:math"
 import sdl "vendor:sdl3"
 
-// From leantube: an alpha fringe smooths rounded fills and images without masks.
+// An alpha fringe smooths rounded fills and images without masks.
 rounded_shape :: proc(
 	renderer: ^sdl.Renderer,
 	rect: sdl.FRect,

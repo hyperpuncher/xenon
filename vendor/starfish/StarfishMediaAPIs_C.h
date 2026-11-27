@@ -68,7 +68,7 @@ bool StarfishMediaAPIs_pause(StarfishMediaAPIs_C *api);
 
 bool StarfishMediaAPIs_play(StarfishMediaAPIs_C *api);
 
-// LeanTube additions. Missing optional LG APIs return false.
+// Optional LG API additions. Missing functions return false.
 bool StarfishMediaAPIs_setPlayRate(StarfishMediaAPIs_C *api, const char *message);
 bool StarfishMediaAPIs_videoLimits(const char *codec, int32_t *width, int32_t *height, int32_t *fps);
 

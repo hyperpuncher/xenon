@@ -4,12 +4,12 @@ import sdl "vendor:sdl3"
 
 tv_cursor: ^sdl.Cursor
 
-// Use the firmware arrow and the current small-pointer setting, as in LeanTube.
+// Use the firmware arrow and the current small-pointer setting.
 open_tv_cursor :: proc() -> bool {
 	surface := sdl.LoadPNG("/usr/share/im/cursorTypeAszSstN.png")
 	if surface == nil {return false}
 	defer sdl.DestroySurface(surface)
-	// Match LeanTube's correction for Wayland cursor alpha blending.
+	// Correct Wayland cursor alpha blending.
 	// Keep the firmware image and its opacity unchanged.
 	for y in 0 ..< surface.h {
 		for x in 0 ..< surface.w {

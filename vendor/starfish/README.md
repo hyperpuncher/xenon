@@ -4,8 +4,8 @@ source: https://github.com/mariotaku/ss4s
 
 revision: `dfba721b85420ccabf91dac65be73984bf1865f9`
 
-this interface comes from the upstream SMP wrapper through LeanTube. LeanTube
-adds playback rate and installed video capability queries. optional LG
+this interface is based on the upstream SMP wrapper, adding playback rate and
+installed video capability queries. optional LG
 functions use weak references and return false when unavailable.
 the seek wrapper forwards LG `Seek` without direct pipeline access. Odin supplies
 `position` in milliseconds and `retainLastRenderedFrame: true`. the reader,

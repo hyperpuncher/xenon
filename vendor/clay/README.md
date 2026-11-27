@@ -1,7 +1,6 @@
 # clay
 
-copied from leantube, which pins upstream revision
-`e6cc36941ab2af5d81107617039d6f527a1c660b`.
+pinned to upstream revision `e6cc36941ab2af5d81107617039d6f527a1c660b`.
 
 source: https://github.com/nicbarker/clay
 
