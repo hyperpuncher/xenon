@@ -1,11 +1,16 @@
 package browser
 
+import "base:intrinsics"
+import "core:simd"
 import sdl "vendor:sdl3"
 import ttf "vendor:sdl3/ttf"
+
+OVERLAY_BANDS :: 3
 
 Overlay_State :: struct {
 	surface:         ^sdl.Surface,
 	renderer:        ^sdl.Renderer,
+	damage:          [OVERLAY_BANDS]sdl.Rect,
 	saved_engine:    ^ttf.TextEngine,
 	saved_slots:     [dynamic]Text_Slot,
 	saved_used:      int,
@@ -62,7 +67,66 @@ overlay_begin :: proc(w, h: i32) -> (ov: Overlay_State, ok: bool) {
 
 overlay_draw :: proc(ov: ^Overlay_State, view: Player_View) -> bool {
 	if ov.renderer == nil {return false}
-	return draw_player(ov.renderer, view)
+	// The previous draw was flushed by RenderPresent. Clear only the
+	// regions it touched; mpv composites the fade separately.
+	_ = sdl.SetSurfaceClipRect(ov.surface, nil)
+	for &region in ov.damage {
+		if region.w > 0 && !sdl.FillSurfaceRect(ov.surface, &region, 0) {return false}
+	}
+	if draw_player(ov.renderer, view, draw_background = false) {
+		ov.damage = overlay_regions(ov.surface)
+		return true
+	}
+	// If a draw failed partway through, flush it before a full clear.
+	_ = sdl.RenderPresent(ov.renderer)
+	ov.damage = {}
+	ov.damage[0] = {0, 0, ov.surface.w, ov.surface.h}
+	return false
+}
+
+@(private)
+overlay_has_alpha :: proc(row: [^]u8, x: i32) -> bool {
+	// BGRA32 keeps alpha in the last byte on all architectures.
+	mask := transmute(u32)([4]u8{0, 0, 0, 255})
+	block := intrinsics.unaligned_load(cast(^#simd[16]u32)&row[x * 4])
+	return (simd.reduce_or(block) & mask) != 0
+}
+
+@(private)
+// Keep the clock, spinner, and bottom controls out of one screen-sized
+// bitmap. Find pixel bounds inside each horizontal part of the surface.
+overlay_regions :: proc(surface: ^sdl.Surface) -> (regions: [OVERLAY_BANDS]sdl.Rect) {
+	pixels := cast([^]u8)surface.pixels
+	for &rect, part in regions {
+		top := surface.h * i32(part) / OVERLAY_BANDS
+		bottom := surface.h * i32(part + 1) / OVERLAY_BANDS
+		left, right := surface.w, i32(0)
+		first, last := bottom, top
+		for y in top ..< bottom {
+			row := pixels[y * surface.pitch:]
+			// Test only the ends of a row; its interior is already covered.
+			x := i32(0)
+			for x + 16 <= surface.w && !overlay_has_alpha(row, x) {x += 16}
+			for x < surface.w && row[x * 4 + 3] == 0 {x += 1}
+			if x == surface.w {continue}
+			left = min(left, x)
+			first = min(first, y)
+			last = y + 1
+			x = surface.w
+			for x - 16 >= right && !overlay_has_alpha(row, x - 16) {x -= 16}
+			for ; x > right; x -= 1 {
+				if row[(x - 1) * 4 + 3] != 0 {
+					right = x
+					break
+				}
+			}
+		}
+		if first >= last {continue}
+		// Keep mpv's stride times height inside the pixel buffer.
+		if last == surface.h {left = 0}
+		rect = {left, first, right - left, last - first}
+	}
+	return
 }
 
 overlay_end :: proc(ov: ^Overlay_State) {

@@ -135,14 +135,19 @@ player_key :: proc(
 }
 
 // Smooth, dithered fade. Tile at pixel scale to avoid visible bands.
+PLAYER_FADE_HEIGHT :: 320
+PLAYER_FADE_ALPHA :: 204 // 80% black.
+
+player_fade_curve :: proc(t: f32) -> f32 {return t * t * (3 - 2 * t)}
+
 player_fade :: proc(renderer: ^sdl.Renderer) -> bool {
-	height :: 320
+	height :: PLAYER_FADE_HEIGHT
 	if player_fade_texture == nil {
 		pixels: [8 * height][4]u8
 		quad := [4]u8{0, 2, 3, 1}
 		for y in 0 ..< height {
 			t := f32(y) / f32(height - 1)
-			alpha := t * t * (3 - 2 * t) * 255
+			alpha := player_fade_curve(t) * 255
 			for x in 0 ..< 8 {
 				value: u8
 				for bit in u32(0) ..< 3 {
@@ -158,8 +163,8 @@ player_fade :: proc(renderer: ^sdl.Renderer) -> bool {
 		player_fade_texture = texture
 		if !sdl.UpdateTexture(texture, nil, raw_data(pixels[:]), 8 * 4) ||
 		   !sdl.SetTextureBlendMode(texture, sdl.BLENDMODE_BLEND) ||
-		   !sdl.SetTextureAlphaMod(texture, 204) ||
-		    /* 80% black */!sdl.SetTextureScaleMode(texture, .NEAREST) {return false}
+		   !sdl.SetTextureAlphaMod(texture, PLAYER_FADE_ALPHA) ||
+		   !sdl.SetTextureScaleMode(texture, .NEAREST) {return false}
 	}
 	rect := sdl.FRect{0, 1080 - height, 1920, height}
 	return sdl.RenderTextureTiled(renderer, player_fade_texture, nil, 1, &rect)
@@ -186,13 +191,19 @@ player_pointer :: proc(
 	return false, seek_position(0, f64(fraction) * duration, duration)
 }
 
-draw_player :: proc(renderer: ^sdl.Renderer, view: Player_View) -> bool {
+draw_player :: proc(
+	renderer: ^sdl.Renderer,
+	view: Player_View,
+	draw_background: bool = true,
+) -> bool {
 	defer free_all(context.temp_allocator)
 	if !update_text_scale(renderer) {return false}
-	if !sdl.SetRenderDrawBlendMode(renderer, sdl.BLENDMODE_BLEND) ||
-	   !sdl.SetRenderDrawColor(renderer, 0, 0, 0, 0) ||
-	   !sdl.RenderClear(renderer) {return false}
-	if view.visible && !player_fade(renderer) {return false}
+	if !sdl.SetRenderDrawBlendMode(renderer, sdl.BLENDMODE_BLEND) {return false}
+	if draw_background {
+		if !sdl.SetRenderDrawColor(renderer, 0, 0, 0, 0) ||
+		   !sdl.RenderClear(renderer) {return false}
+		if view.visible && !player_fade(renderer) {return false}
+	}
 	if !subs.draw(&subtitle_overlay, renderer) {return false}
 	clay.BeginLayout()
 	if clay.UI(clay.ID("player"))(

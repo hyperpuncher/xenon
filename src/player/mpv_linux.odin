@@ -17,7 +17,6 @@ import sdl "vendor:sdl3"
 
 AMLOGIC_VPU_CARD :: "/dev/dri/by-path/platform-ff900000.vpu-card"
 AMLOGIC_HDMI_AUDIO :: "alsa/hdmi:CARD=ODROIDN2,DEV=0"
-OSD_SHM_PATH :: "/dev/shm/xenon-osd"
 MPV_Handle :: struct {}
 
 MPV_Format :: enum c.int {
@@ -30,13 +29,14 @@ MPV_Format :: enum c.int {
 }
 
 MPV_Event_ID :: enum c.int {
-	NONE            = 0,
-	SHUTDOWN        = 1,
-	LOG_MESSAGE     = 2,
-	END_FILE        = 7,
-	FILE_LOADED     = 8,
-	VIDEO_RECONFIG  = 17,
-	PROPERTY_CHANGE = 22,
+	NONE             = 0,
+	SHUTDOWN         = 1,
+	LOG_MESSAGE      = 2,
+	END_FILE         = 7,
+	FILE_LOADED      = 8,
+	VIDEO_RECONFIG   = 17,
+	PLAYBACK_RESTART = 21,
+	PROPERTY_CHANGE  = 22,
 }
 
 MPV_End_File_Reason :: enum c.int {
@@ -377,49 +377,6 @@ evdev_to_sdl :: proc(code: u16) -> sdl.Keycode {
 }
 
 @(private)
-push_osd_overlay :: proc(mpv: ^MPV_Handle, ov: ^ui.Overlay_State, view: ui.Player_View) {
-	if !view.visible && !view.loading {
-		mpv_cmd(mpv, "overlay-remove", "1")
-		return
-	}
-	if !ui.overlay_draw(ov, view) {return}
-	byte_len := int(ov.surface.pitch) * int(ov.surface.h)
-	pixels := ([^]u8)(ov.surface.pixels)[:byte_len]
-	tmp_path :: OSD_SHM_PATH + ".tmp"
-	if os.write_entire_file(tmp_path, pixels) != nil {return}
-	if os.rename(tmp_path, OSD_SHM_PATH) != nil {
-		_ = os.remove(tmp_path)
-		return
-	}
-
-	osd_w, osd_h: i64
-	_ = mpv_get_property(mpv, "osd-width", .INT64, &osd_w)
-	_ = mpv_get_property(mpv, "osd-height", .INT64, &osd_h)
-	if osd_w <= 0 || osd_h <= 0 {osd_w, osd_h = i64(ov.surface.w), i64(ov.surface.h)}
-
-	sw_str := fmt.ctprintf("%d", ov.surface.w)
-	sh_str := fmt.ctprintf("%d", ov.surface.h)
-	stride_str := fmt.ctprintf("%d", ov.surface.pitch)
-	dw_str := fmt.ctprintf("%d", osd_w)
-	dh_str := fmt.ctprintf("%d", osd_h)
-	mpv_cmd(
-		mpv,
-		"overlay-add",
-		"1",
-		"0",
-		"0",
-		OSD_SHM_PATH,
-		"0",
-		"bgra",
-		sw_str,
-		sh_str,
-		stride_str,
-		dw_str,
-		dh_str,
-	)
-}
-
-@(private)
 display_native_size :: proc() -> (w, h: i32) {
 	if mode := sdl.GetDesktopDisplayMode(sdl.GetPrimaryDisplay());
 	   mode != nil && mode.w > 0 && mode.h > 0 {
@@ -623,7 +580,6 @@ play_platform :: proc(req: Request) -> Result {
 		ui.clear_track_menu(&ui.audio_menu)
 		ui.clear_track_menu(&ui.subtitle_menu)
 		ui.overlay_end(&ov)
-		_ = os.remove(OSD_SHM_PATH)
 	}
 
 	mpv_cmd(mpv, "loadfile", url_cstr)
@@ -634,8 +590,8 @@ play_platform :: proc(req: Request) -> Result {
 
 	controls: ui.Player_Controls
 	last_osd_sec: i64 = -1
-	loaded := false
-	paused := false
+	published: [ui.OVERLAY_BANDS + 1]bool
+	started, paused := false, false
 
 	for {
 		now := sdl.GetTicks()
@@ -670,12 +626,6 @@ play_platform :: proc(req: Request) -> Result {
 					_ = mpv_set_property_string(mpv, "pause", "yes")
 				case .None:
 				}
-			}
-
-			if target, ok := ui.player_take_due_seek(&controls, now); ok {
-				mpv_cmd(mpv, "seek", fmt.ctprintf("%.3f", target), "absolute")
-				res.position = target
-				controls.dirty = true
 			}
 
 			if ui.audio_menu.request != -2 {
@@ -720,8 +670,12 @@ play_platform :: proc(req: Request) -> Result {
 					msg := cast(^MPV_Event_Log_Message)ev.data
 					fmt.eprintf("[%s] %s", msg.prefix, msg.text)
 				}
+			case .PLAYBACK_RESTART:
+				if !started {
+					started = true
+					controls.dirty = true
+				}
 			case .FILE_LOADED:
-				loaded = true
 				load_external_subtitles(mpv, req.subtitles, ui.preferences.subtitles)
 				if kms {
 					populate_tracks(mpv)
@@ -743,8 +697,10 @@ play_platform :: proc(req: Request) -> Result {
 			}
 		}
 
-		if kms && ov_ok {
-			buffering := !loaded
+		if !kms {continue}
+		now = sdl.GetTicks()
+		if ov_ok {
+			buffering := !started
 			visible := ui.player_controls_visible(controls, paused, buffering, now)
 			shown_pos := ui.player_shown_position(controls, res.position)
 			cur_sec := i64(shown_pos)
@@ -757,6 +713,7 @@ play_platform :: proc(req: Request) -> Result {
 				push_osd_overlay(
 					mpv,
 					&ov,
+					&published,
 					ui.Player_View {
 						position = shown_pos,
 						duration = res.duration,
@@ -765,6 +722,14 @@ play_platform :: proc(req: Request) -> Result {
 						visible = visible,
 					},
 				)
+			}
+		}
+		// Show the seek preview before sending the settled jump to mpv.
+		if started {
+			if target, due := ui.player_take_due_seek(&controls, now); due {
+				if mpv_cmd(mpv, "seek", fmt.ctprintf("%.3f", target), "absolute") >= 0 {
+					res.position = target
+				}
 			}
 		}
 	}
