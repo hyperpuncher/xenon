@@ -4,6 +4,7 @@ package player
 import ui "../browser"
 import "../nfs"
 import pref "../preferences"
+import subs "../subtitles"
 import "base:runtime"
 import "core:c"
 import "core:fmt"
@@ -487,6 +488,17 @@ play_platform :: proc(req: Request) -> Result {
 		run_chvt("1")
 	}
 
+	// mpv takes a font directory, so keep the embedded font there until it exits.
+	font_dir, font_error := os.make_directory_temp("", "xenon-fonts-*", context.allocator)
+	font_path: string
+	defer if font_error == nil {
+		_ = os.remove(font_path)
+		_ = os.remove(font_dir)
+		delete(font_path)
+		delete(font_dir)
+	}
+	if font_error == nil {font_path = strings.concatenate({font_dir, "/Rubik-Medium.ttf"})}
+
 	mpv := mpv_create()
 	if mpv == nil {
 		res.err = strings.clone("cannot create mpv instance")
@@ -499,6 +511,11 @@ play_platform :: proc(req: Request) -> Result {
 	_ = mpv_set_option_string(mpv, "osd-level", kms ? "0" : "1")
 	_ = mpv_set_option_string(mpv, "sub-auto", "fuzzy")
 	_ = mpv_set_option_string(mpv, "embeddedfonts", "no")
+	if font_error == nil && os.write_entire_file(font_path, subs.RUBIK_TTF) == nil {
+		dir := strings.clone_to_cstring(font_dir)
+		_ = mpv_set_option_string(mpv, "sub-fonts-dir", dir)
+		delete(dir)
+	}
 	_ = mpv_set_option_string(mpv, "sub-font", "Rubik Medium")
 	_ = mpv_set_option_string(mpv, "sub-font-size", "45")
 	_ = mpv_set_option_string(mpv, "sub-color", "#FFCC00")
