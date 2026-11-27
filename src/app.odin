@@ -55,12 +55,14 @@ run_app :: proc(config_path: string = "") -> bool {
 
 		if ui.play_request != "" {
 			media_url := remote.media_url(ui.play_request)
+			ext_subs := remote.find_subtitles(ui.play_request)
+			defer remote.destroy_subtitles(&ext_subs)
 			start_sec := ui.play_start
 			ui.play_request = ""
 			ui.notice = ""
 			remote.submit_artwork(false)
 
-			res := player.play({url = media_url, start_sec = start_sec})
+			res := player.play({url = media_url, start_sec = start_sec, subtitles = ext_subs[:]})
 			if res.err != "" {
 				fmt.eprintln("playback error:", res.err)
 				ui.notice = res.err

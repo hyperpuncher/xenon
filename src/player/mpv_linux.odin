@@ -687,6 +687,16 @@ play_platform :: proc(req: Request) -> Result {
 				}
 			case .FILE_LOADED:
 				loaded = true
+				for sub in req.subtitles {
+					surl := strings.clone_to_cstring(sub.url, context.temp_allocator)
+					stitle := strings.clone_to_cstring(sub.title, context.temp_allocator)
+					if sub.lang != "" {
+						slang_c := strings.clone_to_cstring(sub.lang, context.temp_allocator)
+						mpv_cmd(mpv, "sub-add", surl, "auto", stitle, slang_c)
+					} else {
+						mpv_cmd(mpv, "sub-add", surl, "auto", stitle)
+					}
+				}
 				if kms {
 					populate_tracks(mpv)
 					osd_dirty = true

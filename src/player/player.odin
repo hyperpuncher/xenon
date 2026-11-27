@@ -1,9 +1,16 @@
 package player
 
+External_Sub :: struct {
+	url:   string,
+	title: string,
+	lang:  string,
+}
+
 Request :: struct {
 	url:       string,
 	title:     string,
 	start_sec: f64,
+	subtitles: []External_Sub,
 }
 
 Result :: struct {
