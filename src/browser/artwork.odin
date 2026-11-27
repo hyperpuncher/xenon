@@ -54,7 +54,7 @@ publish_image :: proc(
 		start := sdl.GetTicks()
 		texture = sdl.CreateTextureFromSurface(renderer, surface)
 		if texture != nil {_ = sdl.SetTextureBlendMode(texture, sdl.BLENDMODE_BLEND)}
-		if async_images && strings.has_prefix(request.path, "/") {
+		if texture != nil && async_images && strings.has_prefix(request.path, "/") {
 			fmt.printf(
 				"artwork upload_ms=%d at_ms=%d size=%dx%d path=%s\n",
 				sdl.GetTicks() - start,

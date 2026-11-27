@@ -48,6 +48,10 @@ webOS builds and diagnostics use the `ares` tools on PATH. Only TV installation
 uses the patched `ares-install` from `just setup-webos`, to avoid an SSH
 transfer issue with the stock CLI.
 
+Use `just test` for local tests. After installing a webOS build, use
+`just tv-smoke` to verify startup, catalog refresh, and artwork on the TV.
+The smoke test uses the installed app and stops it when done.
+
 The ODROID payload is in `build/odroid/`; the TV package is
 `build/webos/xenon.ipk`. Builds embed fonts and UI icons. The desktop entry,
 launcher icons, and license notices are separate files for the OS and users.

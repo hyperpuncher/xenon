@@ -84,6 +84,10 @@ tv-stop device="tv-ssh":
 	-ares-launch -d {{quote(device)}} --close {{app_id}}
 	ares-shell -d {{quote(device)}} -r 'for i in 1 2 3 4 5; do if ! pidof xenon >/dev/null; then exit 0; fi; sleep 1; done; exit 1'
 
+# Launch the installed app and verify catalog refresh and artwork. Does not build or install.
+tv-smoke device="tv-ssh":
+	bash scripts/test-webos.sh {{quote(device)}}
+
 tv-logs device="tv-ssh":
 	@mkdir -p build
 	@ares-pull -d {{quote(device)}} /tmp/xenon.log build >/dev/null
