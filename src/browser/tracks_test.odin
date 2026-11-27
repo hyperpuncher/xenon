@@ -16,7 +16,7 @@ track_menu_width_fits_content_and_stops_at_max :: proc(t: ^testing.T) {
 	defer sdl.DestroyRenderer(renderer)
 	assert(init(renderer))
 	defer close()
-	append(&audio_menu.options, Track_Option{1, strings.clone("ENG · AAC · 2 ch"), true})
+	append(&audio_menu.options, Track_Option{1, strings.clone("ENG • AAC • 2 ch"), true})
 	audio_menu.selected = 1
 	open_track_menu(&audio_menu)
 	assert(draw_player(renderer, {10, 100, false, false, true}))
@@ -27,7 +27,7 @@ track_menu_width_fits_content_and_stops_at_max :: proc(t: ^testing.T) {
 		Track_Option {
 			1,
 			strings.clone(
-				"ENG · AC-3 · 6 ch · Original · A long track title that must clip at the menu limit instead of widening the panel",
+				"ENG • AC-3 • 6 ch • Original • A long track title that must clip at the menu limit instead of widening the panel",
 			),
 			true,
 		},
@@ -36,8 +36,21 @@ track_menu_width_fits_content_and_stops_at_max :: proc(t: ^testing.T) {
 	open_track_menu(&audio_menu)
 	assert(draw_player(renderer, {10, 100, false, false, true}))
 	long := clay.GetElementData(clay.ID("audio-menu")).boundingBox.width
-	testing.expect(t, short < long)
-	testing.expect_value(t, long, 900)
+	testing.expect_value(t, short, TRACK_PANEL_WIDTH)
+	testing.expect_value(t, long, TRACK_PANEL_WIDTH)
+
+	// Sticky 5-row window stays full even when the last row is focused.
+	clear_track_menu(&subtitle_menu)
+	for i in 0 ..< 6 {
+		append(
+			&subtitle_menu.options,
+			Track_Option{i32(i + 1), strings.clone("EN • Track"), true},
+		)
+	}
+	subtitle_menu.selected = 6
+	open_track_menu(&subtitle_menu)
+	testing.expect_value(t, track_first(&subtitle_menu), track_total(&subtitle_menu) - TRACK_ROWS)
+	clear_track_menu(&subtitle_menu)
 }
 
 @(test)
@@ -52,9 +65,9 @@ audio_menu_selects_supported_tracks_without_an_off_row_or_hover_activation :: pr
 	defer close()
 	append(
 		&audio_menu.options,
-		Track_Option{1, strings.clone("eng · TrueHD · not supported"), false},
-		Track_Option{2, strings.clone("eng · AC-3 · original"), true},
-		Track_Option{3, strings.clone("jpn · AAC"), true},
+		Track_Option{1, strings.clone("eng • TrueHD • not supported"), false},
+		Track_Option{2, strings.clone("eng • AC-3 • original"), true},
+		Track_Option{3, strings.clone("jpn • AAC"), true},
 	)
 	audio_menu.selected = 2
 	assert(draw_player(renderer, {10, 100, true, false, true}))
@@ -89,7 +102,7 @@ audio_menu_selects_supported_tracks_without_an_off_row_or_hover_activation :: pr
 	pick_track(&audio_menu, 1)
 	stream, queued = take_track_request(&audio_menu)
 	testing.expect(t, queued && stream == 2)
-	append(&subtitle_menu.options, Track_Option{4, strings.clone("eng · subrip"), true})
+	append(&subtitle_menu.options, Track_Option{4, strings.clone("eng • subrip"), true})
 	open_track_menu(&audio_menu)
 	open_track_menu(&subtitle_menu)
 	clear_track_menu(&audio_menu)
