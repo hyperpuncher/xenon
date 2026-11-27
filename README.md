@@ -19,6 +19,9 @@ audio re-encoding.
 
 work in progress. desktop and TV library browsing are available. playback is experimental.
 
+webOS library playback supports external SRT, ASS, and SSA subtitle files.
+a sidecar wins over an embedded track when both match the same preferred language.
+
 ```sh
 just dev /path/to/media
 just check

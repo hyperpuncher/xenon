@@ -302,7 +302,7 @@ draw_player :: proc(renderer: ^sdl.Renderer, view: Player_View) -> bool {
 						backgroundColor = pressed(id) ? MUTED : (subtitle_menu.open || clay.PointerOver(id) ? FOCUS : clay.Color{}),
 						cornerRadius = clay.CornerRadiusAll(12),
 					},
-					) {tinted_icon(renderer, .Captions, subtitle_menu.selected >= 0 ? TEXT : MUTED, 40)}
+					) {tinted_icon(renderer, .Captions, subtitle_menu.selected != -1 ? TEXT : MUTED, 40)}
 				}
 			}
 		}

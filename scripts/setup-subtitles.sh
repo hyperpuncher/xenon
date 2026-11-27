@@ -27,12 +27,12 @@ cp "$WEBOS_TOOLCHAIN/src/fribidi/COPYING" "$prefix/share/licenses/FriBidi.txt"
 cp "$ttf_source/harfbuzz/COPYING" "$prefix/share/licenses/HarfBuzz.txt"
 cp "$ttf_source/freetype/docs/FTL.TXT" "$prefix/share/licenses/FreeType.txt"
 printf '%s\n' 'This software is based in part on the work of the FreeType Team.' >"$prefix/share/licenses/FreeType-notice.txt"
-# Keep the same media formats and codecs, and add only the SubRip decoder.
+# Add only the text subtitle formats handled by the native overlay.
 ff_source="$WEBOS_TOOLCHAIN/src/ffmpeg"
 mkdir -p "$root/ffmpeg-build"
 (
 	cd "$root/ffmpeg-build"
-	"$ff_source/configure" --prefix="$root/ffmpeg" --target-os=linux --arch=arm --cpu=cortex-a9 --enable-cross-compile --cross-prefix="$sdk/bin/arm-webos-linux-gnueabi-" --sysroot="$sysroot" --pkg-config="$sdk/bin/pkg-config" --extra-cflags='-march=armv7-a -mfpu=neon -mfloat-abi=softfp' --enable-shared --disable-static --disable-programs --disable-doc --disable-debug --disable-asm --disable-autodetect --disable-everything --disable-avdevice --disable-avfilter --disable-swscale --disable-swresample --disable-network --disable-openssl --enable-zlib --enable-demuxer=mov,matroska --enable-muxer=adts,h264,hevc,obu --enable-parser=aac,vp9,h264,hevc,av1 --enable-decoder=aac,vp9,h264,hevc,av1,subrip --enable-bsf=h264_mp4toannexb,hevc_mp4toannexb,av1_metadata --enable-protocol=file
+	"$ff_source/configure" --prefix="$root/ffmpeg" --target-os=linux --arch=arm --cpu=cortex-a9 --enable-cross-compile --cross-prefix="$sdk/bin/arm-webos-linux-gnueabi-" --sysroot="$sysroot" --pkg-config="$sdk/bin/pkg-config" --extra-cflags='-march=armv7-a -mfpu=neon -mfloat-abi=softfp' --enable-shared --disable-static --disable-programs --disable-doc --disable-debug --disable-asm --disable-autodetect --disable-everything --disable-avdevice --disable-avfilter --disable-swscale --disable-swresample --disable-network --disable-openssl --enable-zlib --enable-demuxer=mov,matroska,srt,ass --enable-muxer=adts,h264,hevc,obu --enable-parser=aac,vp9,h264,hevc,av1 --enable-decoder=aac,vp9,h264,hevc,av1,subrip --enable-bsf=h264_mp4toannexb,hevc_mp4toannexb,av1_metadata --enable-protocol=file
 	make -j"${JOBS:-4}"
 	make install
 )

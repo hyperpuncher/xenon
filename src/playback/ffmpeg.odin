@@ -151,6 +151,7 @@ foreign avformat {
 	avio_open_dyn_buf :: proc(_: ^^AVIOContext) -> c.int ---
 	avio_close_dyn_buf :: proc(_: ^AVIOContext, _: ^[^]u8) -> c.int ---
 	avformat_version :: proc() -> c.uint ---
+	av_find_input_format :: proc(_: cstring) -> rawptr ---
 	avformat_alloc_context :: proc() -> ^AVFormatContext ---
 	avformat_open_input :: proc(_: ^^AVFormatContext, _: cstring, _: rawptr, _: ^^AVDictionary) -> c.int ---
 	avformat_find_stream_info :: proc(_: ^AVFormatContext, _: rawptr) -> c.int ---

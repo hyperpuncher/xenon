@@ -3,6 +3,8 @@ package main
 import ui "../browser"
 import "../nfs"
 import p "../playback"
+import "../player"
+import "../remote"
 import subs "../subtitles"
 import "base:runtime"
 import "core:c"
@@ -93,6 +95,7 @@ stop_player :: proc() -> bool {
 	ui.clear_subtitles()
 	ui.clear_track_menu(&ui.audio_menu)
 	configured_subtitle = -2
+	remote.destroy_subtitles(&sidecars)
 	save_playback_progress()
 	delete(watch_source); watch_source = ""; watch_position = -1
 	if session != nil {p.reader_cancel(session.reader)}
@@ -109,9 +112,18 @@ show_controls :: proc() {
 	ui.player_show_controls(&controls, sdl.GetTicks())
 }
 
-start_player :: proc(start: f64, subtitle: i32 = -2) {
+start_player :: proc(
+	start: f64,
+	subtitle: i32 = -2,
+	external: [dynamic]player.External_Sub = nil,
+) {
 	ui.cancel_resume()
-	if !stop_player() {return}
+	if !stop_player() {
+		unused := external
+		remote.destroy_subtitles(&unused)
+		return
+	}
+	sidecars, startup_subtitle = external, subtitle
 	show_controls()
 	temporarily_playing = paused
 	play_error = ""
@@ -123,7 +135,13 @@ start_player :: proc(start: f64, subtitle: i32 = -2) {
 	seek_started_at = 0
 	last_play = 0
 	progress_at = sdl.GetTicks()
-	session = p.open(source, start, audio_stream, ui.preferences, subtitle)
+	session = p.open(
+		source,
+		start,
+		audio_stream,
+		ui.preferences,
+		subtitle <= FIRST_SIDECAR ? -1 : subtitle,
+	)
 	if session != nil {watch_source = strings.clone(source)}
 	if session == nil {
 		play_error = "reader could not start"
@@ -227,6 +245,7 @@ poll_player :: proc() {
 	if target, due := ui.player_take_due_seek(&controls, sdl.GetTicks()); due {
 		if !start_seek(target, sdl.GetTicks()) {return}
 	}
+	setup_subtitles()
 	if sync.atomic_load(&status.error) !=
 	   0 {play_error = "native decoder rejected the stream"; running = false; return}
 	sync.mutex_lock(&session.mutex)

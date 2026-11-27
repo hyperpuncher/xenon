@@ -22,15 +22,22 @@ Style: Default,Rubik Medium,18,&H0000CCFF,&H0000CCFF,&H66000000,&H66000000,0,0,0
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 `
 Renderer :: struct {
-	library:  ^Library,
-	renderer: ^Ass_Renderer,
-	track:    ^Track,
-	texture:  ^sdl.Texture,
-	rect:     sdl.FRect,
-	last_ms:  i64,
+	library:       ^Library,
+	renderer:      ^Ass_Renderer,
+	track:         ^Track,
+	texture:       ^sdl.Texture,
+	rect:          sdl.FRect,
+	last_ms:       i64,
+	retain_events: bool,
 }
 
-open :: proc(r: ^Renderer, header: []u8, plain: bool, width, height: i32) -> bool {
+open :: proc(
+	r: ^Renderer,
+	header: []u8,
+	plain: bool,
+	width, height: i32,
+	retain_events: bool = false,
+) -> bool {
 	close(r)
 	r.library = library_init()
 	if r.library == nil {return false}
@@ -84,7 +91,8 @@ open :: proc(r: ^Renderer, header: []u8, plain: bool, width, height: i32) -> boo
 		process_codec_private(r.track, raw_data(header), c.int(len(header)))
 		set_selective_style_override_enabled(r.renderer, 1 << 1)
 	}
-	configure_prune(r.track, 1000)
+	r.retain_events = retain_events
+	if !retain_events {configure_prune(r.track, 1000)}
 	r.last_ms = -1
 	return true
 }
@@ -102,7 +110,7 @@ push :: proc(r: ^Renderer, text: string, position, duration: f64) {
 }
 
 flush :: proc(r: ^Renderer) {
-	if r.track != nil {flush_events(r.track)}
+	if r.track != nil && !r.retain_events {flush_events(r.track)}
 	if r.texture != nil {sdl.DestroyTexture(r.texture); r.texture = nil}
 	r.last_ms = -1
 }
@@ -114,7 +122,7 @@ update :: proc(r: ^Renderer, renderer: ^sdl.Renderer, position: f64) -> (changed
 	r.last_ms = ms
 	different: c.int
 	images := render_frame(r.renderer, r.track, ms, &different)
-	if different == 0 {return false, true}
+	if different == 0 && (r.texture != nil || images == nil) {return false, true}
 	if r.texture != nil {sdl.DestroyTexture(r.texture); r.texture = nil}
 	if images == nil {return true, true}
 	left, top, right, bottom := i32(1920), i32(1080), i32(0), i32(0)

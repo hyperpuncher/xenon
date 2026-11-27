@@ -69,6 +69,34 @@ embedded_text_tracks_keep_metadata_and_decode_markup :: proc(t: ^testing.T) {
 }
 
 @(test)
+sidecars_preserve_cue_timing_and_markup :: proc(t: ^testing.T) {
+	for name in ([]string{"captions.srt", "styled.ass"}) {
+		path := fixture(name)
+		defer delete(path)
+		reader, track := open_sidecar(string(path))
+		if !testing.expect(t, reader != nil) {continue}
+		defer reader_close(reader)
+		cue := next_caption(reader)
+		if !testing.expect(t, cue != nil) {continue}
+		defer packet_free(cue)
+		if name == "captions.srt" {
+			testing.expect_value(t, track.kind, Subtitle_Kind.SubRip)
+			testing.expect_value(t, cue.info.pts, 0.5)
+			testing.expect_value(t, cue.info.duration, 2)
+			if testing.expect(t, cue.subtitle.num_rects > 0) {
+				testing.expect(t, strings.contains(string(cue.subtitle.rects[0].ass), "Hello"))
+			}
+		} else {
+			testing.expect_value(t, track.kind, Subtitle_Kind.ASS)
+			testing.expect_value(t, cue.info.pts, 0.75)
+			testing.expect_value(t, cue.info.duration, 3.25)
+			testing.expect(t, strings.contains(string(track.header), "Arial"))
+			testing.expect(t, strings.contains(string(cue.info.data[:cue.info.size]), "A sign"))
+		}
+	}
+}
+
+@(test)
 subtitle_selection_seek_and_off_use_the_existing_reader :: proc(t: ^testing.T) {
 	path := fixture("subtitles.mkv")
 	defer delete(path)

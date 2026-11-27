@@ -314,13 +314,14 @@ run :: proc() -> bool {
 			}
 		}
 		if library_mode && ui.play_request != "" {
+			external := remote.find_subtitles(ui.play_request)
 			delete(source); source = remote.media_url(ui.play_request)
 			ui.play_request = ""
 			ui.notice = ""
 			play_error = ""
 			paused = false
 			audio_stream = -1
-			start_player(ui.play_start)
+			start_player(ui.play_start, external = external)
 			clear_video_surface(renderer)
 		}
 		if session != nil && ui.audio_menu.request != -2 {
@@ -346,7 +347,7 @@ run :: proc() -> bool {
 				temporarily_playing ||
 				sync.atomic_load(&status.loaded) == 0 ||
 				(!paused && (sync.atomic_load(&status.frame_ns) < 0 || now - progress_at >= 1500))
-			if sync.atomic_load(&status.frame_ns) >= 0 {
+			if !seeking_decoder && sync.atomic_load(&status.frame_ns) >= 0 {
 				changed, ok := subs.update(&ui.subtitle_overlay, renderer, watch_position)
 				if !ok {fmt.eprintln("subtitle texture failed"); return false}
 				controls.dirty = controls.dirty || changed

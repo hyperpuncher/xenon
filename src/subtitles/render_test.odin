@@ -50,6 +50,30 @@ text_subtitles_follow_timestamps_flush_and_paused_frames :: proc(t: ^testing.T) 
 }
 
 @(test)
+sidecar_cues_survive_backward_seeks :: proc(t: ^testing.T) {
+	surface := sdl.CreateSurface(1920, 1080, .RGBA32)
+	assert(surface != nil)
+	defer sdl.DestroySurface(surface)
+	renderer := sdl.CreateSoftwareRenderer(surface)
+	assert(renderer != nil)
+	defer sdl.DestroyRenderer(renderer)
+	r: Renderer
+	defer close(&r)
+	assert(open(&r, nil, true, 1920, 1080, retain_events = true))
+	push(&r, "0,0,Default,,0,0,0,,Earlier cue", 1, 2)
+	_, ok := update(&r, renderer, 1.5)
+	testing.expect(t, ok && r.texture != nil)
+	flush(&r)
+	_, ok = update(&r, renderer, 1.5)
+	testing.expect(t, ok && r.texture != nil, "a seek within one cue must redraw it")
+	_, ok = update(&r, renderer, 10)
+	testing.expect(t, ok && r.texture == nil)
+	flush(&r)
+	_, ok = update(&r, renderer, 1.5)
+	testing.expect(t, ok && r.texture != nil, "a backward seek must restore earlier cues")
+}
+
+@(test)
 ass_keeps_explicit_positions_and_authored_colors :: proc(t: ^testing.T) {
 	surface := sdl.CreateSurface(1920, 1080, .RGBA32)
 	assert(surface != nil)

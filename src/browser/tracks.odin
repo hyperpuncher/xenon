@@ -38,7 +38,7 @@ TRACK_ROWS :: 5
 track_first :: proc(menu: ^Track_Menu) -> int {return max(0, menu.row - TRACK_ROWS / 2)}
 
 track_selected :: proc(menu: ^Track_Menu, row: int) -> bool {
-	if menu.off && row == 0 {return menu.selected < 0}
+	if menu.off && row == 0 {return menu.selected == -1}
 	return menu.options[row - int(menu.off)].stream == menu.selected
 }
 

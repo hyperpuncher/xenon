@@ -84,6 +84,20 @@ reader_interrupt :: proc "c" (opaque: rawptr) -> c.int {
 	return c.int(sync.atomic_load(&r.cancelled))
 }
 
+open_input :: proc(r: ^Reader, format: rawptr = nil, limit: i64 = 0) -> i32 {
+	r.format = avformat_alloc_context()
+	if r.format == nil {return ERROR_MEMORY}
+	r.format.interrupt_callback = {reader_interrupt, r}
+	source := strings.clone_to_cstring(r.source)
+	defer delete(source)
+	is_nfs := strings.has_prefix(r.source, "nfs://")
+	if is_nfs {
+		if result := open_nfs(r, source); result < 0 {return result}
+		if limit > 0 && r.size > limit {return ERROR_INVALID_DATA}
+	} else if strings.contains(r.source, "://") {return ERROR_ARGUMENT}
+	return avformat_open_input(&r.format, is_nfs ? nil : source, format, nil)
+}
+
 reader_open :: proc(
 	r: ^Reader,
 	audio_stream: i32,
@@ -96,16 +110,7 @@ reader_open :: proc(
 	   avutil_version() >> 16 != 61 {return WRONG_FFMPEG}
 	if math.is_nan(position) || math.is_inf(position) || position < 0 {return ERROR_ARGUMENT}
 	av_log_set_level(-8)
-	r.format = avformat_alloc_context()
-	if r.format == nil {return ERROR_MEMORY}
-	r.format.interrupt_callback = {reader_interrupt, r}
-	source := strings.clone_to_cstring(r.source)
-	defer delete(source)
-	is_nfs := strings.has_prefix(r.source, "nfs://")
-	if is_nfs {
-		if result := open_nfs(r, source); result < 0 {return result}
-	} else if strings.contains(r.source, "://") {return ERROR_ARGUMENT}
-	result := avformat_open_input(&r.format, is_nfs ? nil : source, nil, nil)
+	result := open_input(r)
 	if result < 0 {return result}
 	result = avformat_find_stream_info(r.format, nil)
 	if result < 0 {return result}

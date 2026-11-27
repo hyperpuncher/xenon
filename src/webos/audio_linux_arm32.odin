@@ -42,5 +42,7 @@ change_audio :: proc(index: i32) {
 	subtitle := configured_subtitle == -2 ? -2 : ui.subtitle_menu.selected
 	audio_stream = index
 	// Codec, channel count, and sample rate can all change. Reload at the displayed frame.
-	start_player(target, subtitle)
+	external := sidecars
+	sidecars = nil
+	start_player(target, subtitle, external)
 }

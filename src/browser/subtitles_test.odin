@@ -58,7 +58,11 @@ subtitle_menu_selects_tracks_or_off_without_seeking_on_hover :: proc(t: ^testing
 	)
 	testing.expect(t, track_key(sdl.K_ESCAPE, false))
 	testing.expect(t, !subtitle_menu.open)
+	append(&subtitle_menu.options, Track_Option{-3, strings.clone("eng · External"), true})
+	subtitle_menu.selected = -3
 	open_track_menu(&subtitle_menu)
+	testing.expect_value(t, subtitle_menu.row, 4)
+	testing.expect(t, !track_selected(&subtitle_menu, 0) && track_selected(&subtitle_menu, 4))
 	track_wheel({integer_y = 10})
 	testing.expect_value(t, subtitle_menu.row, 0)
 	assert(draw_player(renderer, {10, 100, false, false, true}))
