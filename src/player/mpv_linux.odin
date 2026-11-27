@@ -360,7 +360,12 @@ push_osd_overlay :: proc(mpv: ^MPV_Handle, ov: ^ui.Overlay_State, view: ui.Playe
 	if !ui.overlay_draw(ov, view) {return}
 	byte_len := int(ov.surface.pitch) * int(ov.surface.h)
 	pixels := ([^]u8)(ov.surface.pixels)[:byte_len]
-	if os.write_entire_file(OSD_SHM_PATH, pixels) != nil {return}
+	tmp_path :: OSD_SHM_PATH + ".tmp"
+	if os.write_entire_file(tmp_path, pixels) != nil {return}
+	if os.rename(tmp_path, OSD_SHM_PATH) != nil {
+		_ = os.remove(tmp_path)
+		return
+	}
 
 	osd_w, osd_h: i64
 	_ = mpv_get_property(mpv, "osd-width", .INT64, &osd_w)
@@ -707,9 +712,7 @@ play_platform :: proc(req: Request) -> Result {
 		}
 
 		if kms && ov_ok {
-			seeking_flag: c.int
-			_ = mpv_get_property(mpv, "seeking", .FLAG, &seeking_flag)
-			buffering := !loaded || seeking_flag != 0
+			buffering := !loaded
 			visible := ui.player_controls_visible(controls, paused, buffering, now)
 			shown_pos := ui.player_shown_position(controls, res.position)
 			cur_sec := i64(shown_pos)
