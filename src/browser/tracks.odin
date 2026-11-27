@@ -122,7 +122,7 @@ track_wheel :: proc(event: sdl.MouseWheelEvent) {
 	menu := active_track_menu
 	if menu == nil {return}
 	menu.row = clamp(menu.row + wheel_steps(event), 0, len(menu.options) + int(menu.off) - 1)
-	clay.SetPointerState({-1, -1}, false)
+	clear_pointer()
 }
 
 track_layout :: proc(renderer: ^sdl.Renderer) {

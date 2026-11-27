@@ -20,6 +20,21 @@ input_key :: proc(raw: u16, logical: sdl.Keycode) -> sdl.Keycode {
 	return logical
 }
 
+// Decode positions in window coordinates. Activation happens on left-button down only.
+pointer_event :: proc(event: ^sdl.Event) -> (x, y: f32, down, click, ok: bool) {
+	#partial switch event.type {
+	case .MOUSE_MOTION:
+		return event.motion.x, event.motion.y, .LEFT in event.motion.state, false, true
+	case .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP:
+		if event.button.button == sdl.BUTTON_LEFT {
+			return event.button.x, event.button.y, event.button.down, event.button.down, true
+		}
+	}
+	return
+}
+
+clear_pointer :: proc() {clay.SetPointerState({-1, -1}, false)}
+
 set_pointer :: proc(renderer: ^sdl.Renderer, x, y: f32, down: bool) -> bool {
 	point: clay.Vector2
 	if !sdl.RenderCoordinatesFromWindow(renderer, x, y, &point[0], &point[1]) {return false}
@@ -39,13 +54,13 @@ wheel_steps :: proc(event: sdl.MouseWheelEvent) -> int {
 }
 
 library_wheel :: proc(event: sdl.MouseWheelEvent) {
-	if settings_open {settings_row = clamp(settings_row + wheel_steps(event), 0, 12); clay.SetPointerState({-1, -1}, false); return}
+	if settings_open {settings_row = clamp(settings_row + wheel_steps(event), 0, 12); clear_pointer(); return}
 	if resume.path != "" || detail || len(visible) == 0 {return}
 	steps := wheel_steps(event)
 	if steps == 0 {return}
 	selected = clamp(selected + steps, 0, len(visible) - 1)
 	focus = .Grid
-	clay.SetPointerState({-1, -1}, false)
+	clear_pointer()
 }
 
 library_pointer :: proc(renderer: ^sdl.Renderer, x, y: f32, down, click: bool) {

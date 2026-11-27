@@ -99,37 +99,24 @@ run_app :: proc(config_path: string = "") -> bool {
 				_ = sdl.HideCursor()
 			case .KEY_DOWN:
 				_ = sdl.HideCursor()
-				_ = ui.set_pointer(renderer, -1, -1, false)
+				ui.clear_pointer()
 				key := ui.input_key(event.key.raw, event.key.key)
 				ui.handle_key(key, event.key.repeat)
 				dirty = true
 			case .MOUSE_WHEEL:
 				ui.library_wheel(event.wheel)
 				dirty = true
-			case .MOUSE_MOTION:
-				if event.motion.xrel == 0 && event.motion.yrel == 0 {break}
-				_ = sdl.ShowCursor()
-				ui.library_pointer(
-					renderer,
-					event.motion.x,
-					event.motion.y,
-					.LEFT in event.motion.state,
-					false,
-				)
-				dirty = true
-			case .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP:
-				if event.button.button == sdl.BUTTON_LEFT {
-					ui.library_pointer(
-						renderer,
-						event.button.x,
-						event.button.y,
-						event.button.down,
-						event.button.down,
-					)
+			case .MOUSE_MOTION, .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP:
+				if event.type == .MOUSE_MOTION {
+					if event.motion.xrel == 0 && event.motion.yrel == 0 {break}
+					_ = sdl.ShowCursor()
+				}
+				if x, y, down, click, ok := ui.pointer_event(&event); ok {
+					ui.library_pointer(renderer, x, y, down, click)
 					dirty = true
 				}
 			case .WINDOW_MOUSE_LEAVE:
-				_ = ui.set_pointer(renderer, -1, -1, false)
+				ui.clear_pointer()
 				dirty = true
 			}
 			if !sdl.PollEvent(&event) {break}

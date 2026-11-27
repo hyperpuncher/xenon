@@ -210,31 +210,17 @@ desktop :: proc(root: string, output: string = "") -> bool {
 			case .QUIT:
 				running = false
 			case .KEY_DOWN:
-				_ = set_pointer(renderer, -1, -1, false)
+				clear_pointer()
 				key := input_key(event.key.raw, event.key.key)
 				handle_key(key, event.key.repeat)
 			case .MOUSE_WHEEL:
 				library_wheel(event.wheel)
-			case .MOUSE_MOTION:
-				library_pointer(
-					renderer,
-					event.motion.x,
-					event.motion.y,
-					.LEFT in event.motion.state,
-					false,
-				)
-			case .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP:
-				if event.button.button == sdl.BUTTON_LEFT {
-					library_pointer(
-						renderer,
-						event.button.x,
-						event.button.y,
-						event.button.down,
-						event.button.down,
-					)
+			case .MOUSE_MOTION, .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP:
+				if x, y, down, click, ok := pointer_event(&event); ok {
+					library_pointer(renderer, x, y, down, click)
 				}
 			case .WINDOW_MOUSE_LEAVE:
-				_ = set_pointer(renderer, -1, -1, false)
+				clear_pointer()
 			}
 			if !sdl.PollEvent(&event) {break}
 		}

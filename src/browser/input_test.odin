@@ -21,7 +21,19 @@ remote_media_keys_use_the_lg_keymap :: proc(t: ^testing.T) {
 	testing.expect_value(t, input_key(105, sdl.K_LEFT), sdl.Keycode(sdl.K_LEFT))
 }
 
-point_at :: proc(t: ^testing.T, renderer: ^sdl.Renderer, id: clay.ElementId, click: bool) {
+dispatch_library_pointer :: proc(renderer: ^sdl.Renderer, event: ^sdl.Event) {
+	if x, y, down, click, ok := pointer_event(event); ok {
+		library_pointer(renderer, x, y, down, click)
+	}
+}
+
+point_at :: proc(
+	t: ^testing.T,
+	renderer: ^sdl.Renderer,
+	id: clay.ElementId,
+	click: bool,
+	button: u8 = sdl.BUTTON_LEFT,
+) {
 	element := clay.GetElementData(id)
 	if !testing.expect(t, element.found) {return}
 	box := element.boundingBox
@@ -35,8 +47,25 @@ point_at :: proc(t: ^testing.T, renderer: ^sdl.Renderer, id: clay.ElementId, cli
 			&y,
 		),
 	)
-	library_pointer(renderer, x, y, click, click)
-	if click {library_pointer(renderer, x, y, false, false)}
+	event: sdl.Event
+	if click {
+		event.button = {
+			type   = .MOUSE_BUTTON_DOWN,
+			button = button,
+			down   = true,
+			x      = x,
+			y      = y,
+		}
+		dispatch_library_pointer(renderer, &event)
+		event.button.type, event.button.down = .MOUSE_BUTTON_UP, false
+	} else {
+		event.motion = {
+			type = .MOUSE_MOTION,
+			x    = x,
+			y    = y,
+		}
+	}
+	dispatch_library_pointer(renderer, &event)
 }
 
 @(test)
@@ -85,6 +114,8 @@ library_pointer_and_wheel_navigation :: proc(t: ^testing.T) {
 	assert(draw(renderer))
 	point_at(t, renderer, clay.ID("card", 1), false)
 	testing.expect(t, selected == 0, "hover must not move the rail")
+	testing.expect_value(t, play_request, "")
+	point_at(t, renderer, clay.ID("card", 1), true, sdl.BUTTON_RIGHT)
 	testing.expect_value(t, play_request, "")
 	point_at(t, renderer, clay.ID("card", 1), true)
 	testing.expect_value(t, selected, 1)
