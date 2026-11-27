@@ -70,7 +70,8 @@ activate :: proc() {
 		series_index = index
 		season, focus = -1, .Grid
 		selected = 0
-		if request_episodes != nil {loading = !request_episodes(catalog.items[index].directory)}
+		episodes_loading =
+			request_episodes != nil && request_episodes(catalog.items[index].directory)
 		refresh_items()
 	} else if play_enabled {request_play()} else {detail = true}
 }
@@ -80,7 +81,7 @@ back :: proc() {
 	if resume.path != "" {cancel_resume(); return}
 	if detail {detail = false; return}
 	if series_index >= 0 {
-		loading = false
+		episodes_loading = false
 		parent := series_index
 		series_index = -1
 		season, focus = -1, .Grid

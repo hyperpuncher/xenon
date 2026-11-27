@@ -45,7 +45,7 @@ library_pointer_and_wheel_navigation :: proc(t: ^testing.T) {
 		delete(catalog.items); catalog = {}
 		selected = 0; series_index = -1
 		tab = .Movie; detail = false; focus = .Grid
-		season = -1; loading = false
+		season = -1; catalog_loading, episodes_loading = false, false
 		play_enabled = false; play_request = ""
 	}
 	append(
@@ -105,11 +105,14 @@ library_pointer_and_wheel_navigation :: proc(t: ^testing.T) {
 	testing.expect_value(t, play_request, "/tv/show/late.mkv")
 	play_request = ""
 
-	loading = true
+	episodes_loading = true
+	testing.expect(t, current_view_loading())
+	catalog_loading = true
 	point_at(t, renderer, clay.ID("tab", u32(library.Kind.Movie)), true)
 	testing.expect_value(t, tab, library.Kind.Movie)
 	testing.expect_value(t, series_index, -1)
-	testing.expect(t, !loading)
+	testing.expect(t, current_view_loading() && !episodes_loading)
+	catalog_loading = false
 	assert(draw(renderer))
 	library_pointer(renderer, -1, -1, true, true)
 	testing.expect_value(t, play_request, "")

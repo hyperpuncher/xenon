@@ -123,7 +123,7 @@ write_state :: proc(closed: bool = false) {
 		library_frame_ms,
 		ui.season,
 		len(ui.visible),
-		ui.loading,
+		ui.current_view_loading(),
 		duration,
 		controls.visible,
 	)

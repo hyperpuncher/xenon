@@ -81,11 +81,9 @@ read_library_config_bytes :: proc(explicit_path: string) -> ([]u8, bool) {
 
 start_library :: proc(config_path: string = "") {
 	wake_event = sdl.RegisterEvents(1)
-	ui.play_enabled, ui.async_images, ui.loading = true, true, true
-	ui.request_episodes = request_series
+	ui.play_enabled, ui.async_images = true, true
 	data, ok := read_library_config_bytes(config_path)
 	if !ok {
-		ui.loading = false
 		ui.notice = "cannot read library.json"
 		return
 	}
@@ -93,7 +91,6 @@ start_library :: proc(config_path: string = "") {
 	if json.unmarshal(data, &library_config) != nil ||
 	   !strings.has_prefix(library_config.export_url, "nfs://") ||
 	   !strings.has_prefix(library_config.media_root, "/") {
-		ui.loading = false
 		ui.notice = "invalid library settings"
 		return
 	}
@@ -111,16 +108,16 @@ start_library :: proc(config_path: string = "") {
 	)
 	if library_load.using_snapshot {
 		ui.replace_catalog(library_load.warm)
-		ui.loading = false
 		fmt.printf("library snapshot at_ms=%d items=%d\n", sdl.GetTicks(), len(ui.catalog.items))
 		if !start_artwork() {ui.notice = "cannot start artwork readers"}
 	}
 	library_load.worker = thread.create(load_library)
 	if library_load.worker == nil {
-		ui.loading = false
 		ui.notice = "cannot start library reader"
 		return
 	}
+	ui.catalog_loading = !library_load.using_snapshot
+	ui.request_episodes = request_series
 	thread.start(library_load.worker)
 }
 
@@ -251,20 +248,15 @@ prefetch_nfos :: proc(data: rawptr, files: []library.NFO_File) {
 }
 
 request_series :: proc(directory: string) -> bool {
-	for loaded in loaded_series {if loaded == directory {return true}}
+	for loaded in loaded_series {if loaded == directory {return false}}
 	sync.mutex_lock(&library_load.mutex)
-	if library_load.client == nil && library_load.error != "" {
-		sync.mutex_unlock(&library_load.mutex)
-		return true
+	defer sync.mutex_unlock(&library_load.mutex)
+	if library_load.client == nil && library_load.error != "" {return false}
+	if library_load.pending_series != directory && library_load.episode_directory != directory {
+		library_load.pending_series = directory
+		sync.cond_signal(&library_load.changed)
 	}
-	if library_load.pending_series == directory || library_load.episode_directory == directory {
-		sync.mutex_unlock(&library_load.mutex)
-		return false
-	}
-	library_load.pending_series = directory
-	sync.cond_signal(&library_load.changed)
-	sync.mutex_unlock(&library_load.mutex)
-	return false
+	return true
 }
 
 poll_library :: proc(renderer: ^sdl.Renderer, playing: bool = false) -> bool {
@@ -290,7 +282,7 @@ poll_library :: proc(renderer: ^sdl.Renderer, playing: bool = false) -> bool {
 			library_load.using_snapshot = false
 			clear(&loaded_series)
 		} else {library.destroy(&library_load.catalog)}
-		ui.loading = false
+		ui.catalog_loading = false
 		ui.notice = library_load.error
 		if !artwork.started && len(ui.catalog.items) > 0 && !start_artwork() {
 			ui.notice = "cannot start artwork readers"
@@ -316,7 +308,7 @@ poll_library :: proc(renderer: ^sdl.Renderer, playing: bool = false) -> bool {
 		ui.catalog = target^
 		delete(episodes.items); delete(episodes.issues)
 		if ui.series_index >= 0 && ui.catalog.items[ui.series_index].directory == directory {
-			ui.loading = false
+			ui.episodes_loading = false
 			ui.refresh_items()
 			if len(ui.visible) == 0 {ui.notice = "no episodes could be loaded"}
 		}

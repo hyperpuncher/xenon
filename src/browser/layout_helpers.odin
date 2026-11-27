@@ -8,7 +8,12 @@ import sdl "vendor:sdl3"
 
 spinner_texture: ^sdl.Texture
 spinner_visible: bool
-loading: bool
+catalog_loading, episodes_loading: bool
+
+current_view_loading :: proc() -> bool {
+	return series_index >= 0 ? episodes_loading : catalog_loading
+}
+// True if episodes for this directory are queued or still loading.
 request_episodes: proc(directory: string) -> bool
 
 card_size :: proc() -> (width, height: f32) {

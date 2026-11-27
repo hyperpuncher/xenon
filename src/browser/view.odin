@@ -243,7 +243,11 @@ layout :: proc(renderer: ^sdl.Renderer) {
 			icon_button(renderer, clay.ID("settings-button"), .Settings, focus == .Settings)
 		}
 		if len(visible) == 0 {
-			if loading {centered_spinner(renderer)} else {label(notice != "" ? notice : "no items in this view", 1, MUTED)}
+			if current_view_loading() {
+				centered_spinner(renderer)
+			} else {
+				label(notice != "" ? notice : "no items in this view", 1, MUTED)
+			}
 			return
 		}
 		item := catalog.items[visible[selected]]
