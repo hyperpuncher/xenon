@@ -10,6 +10,8 @@ NFO_File :: struct {
 	size:        u64,
 	directory:   int,
 	modified_ns: i64,
+	data:        []u8,
+	read_ok:     bool,
 }
 Scan_Directory :: struct {
 	path:         string,
@@ -48,7 +50,6 @@ scan_paths :: proc(
 ) {
 	source := source
 	if source.list == nil {source.list = list_local}
-	if source.read == nil {source.read = read_local}
 	directories: [dynamic]Scan_Directory
 	files: [dynamic]NFO_File
 	defer {
@@ -83,10 +84,10 @@ scan_paths :: proc(
 			append(
 				&files,
 				NFO_File {
-					fmt.aprintf("%s/%s", directory.path, entry.name),
-					entry.size,
-					index,
-					entry.modified_ns,
+					path = fmt.aprintf("%s/%s", directory.path, entry.name),
+					size = entry.size,
+					directory = index,
+					modified_ns = entry.modified_ns,
 				},
 			)
 		}
@@ -94,10 +95,11 @@ scan_paths :: proc(
 	if source.prefetch != nil {source.prefetch(source.data, files[:])}
 	for file in files {
 		directory := directories[file.directory]
-		data, ok := source.read(source.data, file.path, file.size)
+		data, ok := file.data, file.read_ok
+		if source.prefetch == nil {data, ok = read_local(file.path)}
+		defer delete(data)
 		if !ok {append(&result.issues, fmt.aprintf("cannot read %s", file.path)); continue}
 		item, valid := parse_nfo(string(data))
-		delete(data)
 		if !valid {append(&result.issues, fmt.aprintf("invalid NFO: %s", file.path)); continue}
 		if directory.movies != (item.kind == .Movie) ||
 		   (!include_episodes && item.kind == .Episode) ||

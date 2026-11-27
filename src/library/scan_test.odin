@@ -9,9 +9,8 @@ import "core:testing"
 import "core:time"
 
 Batch_Test :: struct {
-	t:          ^testing.T,
-	prefetched: bool,
-	count:      int,
+	t:     ^testing.T,
+	count: int,
 }
 
 @(test)
@@ -64,13 +63,11 @@ scan_hides_empty_shows_without_reading_episode_metadata_at_startup :: proc(t: ^t
 		},
 		prefetch = proc(data: rawptr, files: []NFO_File) {
 			state := cast(^Batch_Test)data
-			state.prefetched, state.count = true, len(files)
-			for file in files {testing.expect_value(state.t, file.modified_ns, i64(246913578))}
-		},
-		read = proc(data: rawptr, path: string, size: u64) -> ([]u8, bool) {
-			state := cast(^Batch_Test)data
-			testing.expect(state.t, state.prefetched)
-			return read_local(nil, path, size)
+			state.count = len(files)
+			for &file in files {
+				testing.expect_value(state.t, file.modified_ns, i64(246913578))
+				file.data, file.read_ok = read_local(file.path)
+			}
 		},
 	}
 	catalog := scan(root, source, include_episodes = false)
@@ -88,7 +85,7 @@ scan_hides_empty_shows_without_reading_episode_metadata_at_startup :: proc(t: ^t
 	}
 	path := fmt.aprintf("%s/tv/Show", root)
 	defer delete(path)
-	state.prefetched = false
+	state.count = 0
 	episodes := scan_episodes(path, source)
 	defer destroy(&episodes)
 	testing.expect_value(t, state.count, 1)

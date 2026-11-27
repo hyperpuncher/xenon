@@ -26,7 +26,6 @@ Library_Load :: struct {
 	catalog, warm:                     library.Catalog,
 	using_snapshot, refresh_ok:        bool,
 	error:                             string,
-	nfos:                              []nfs.Read_Request,
 	pending_series, episode_directory: string,
 	episodes:                          library.Catalog,
 	episodes_ready:                    bool,
@@ -131,22 +130,18 @@ index_library :: proc(directory: string, episodes: bool) -> library.Catalog {
 	source := library.Source {
 		data     = &library_load,
 		list     = list_nfs,
-		read     = read_nfo,
 		prefetch = prefetch_nfos,
 	}
 	catalog :=
 		episodes ? library.scan_episodes(directory, source) : library.scan(directory, source, include_episodes = false)
 	fmt.printf(
-		"library index ms=%d nfos=%d items=%d issues=%d episodes=%v\n",
+		"library index ms=%d items=%d issues=%d episodes=%v\n",
 		sdl.GetTicks() - start,
-		len(library_load.nfos),
 		len(catalog.items),
 		len(catalog.issues),
 		episodes,
 	)
 	for issue in catalog.issues {fmt.eprintln(issue)}
-	for request in library_load.nfos {delete(request.data)}
-	delete(library_load.nfos); library_load.nfos = nil
 	return catalog
 }
 
@@ -232,44 +227,27 @@ list_nfs :: proc(data: rawptr, path: string) -> (entries: [dynamic]library.Entry
 @(private)
 prefetch_nfos :: proc(data: rawptr, files: []library.NFO_File) {
 	load := cast(^Library_Load)data
-	load.nfos = make([]nfs.Read_Request, len(files))
+	requests := make([]nfs.Read_Request, len(files))
+	defer delete(requests)
 	hits := 0
 	for file, i in files {
-		load.nfos[i] = {
+		requests[i] = {
 			path = file.path,
 			size = file.size,
 		}
 		bytes, found := cache.get(&library_cache, file.path, {file.size, file.modified_ns})
-		if found {load.nfos[i].data = bytes; hits += 1}
+		if found {requests[i].data = bytes; hits += 1}
 	}
 	fmt.printf("metadata cache hits=%d files=%d\n", hits, len(files))
-	if hits == len(files) {return}
-	nfs.read_many(load.client, load.nfos, &load.cancelled)
-	if !sync.atomic_load(&load.cancelled) {
-		for file, i in files {
-			request := load.nfos[i]
-			if request.error == 0 && request.data != nil {
-				_ = cache.put(
-					&library_cache,
-					file.path,
-					{file.size, file.modified_ns},
-					request.data,
-				)
-			}
+	if hits != len(files) {nfs.read_many(load.client, requests, &load.cancelled)}
+	cancelled := sync.atomic_load(&load.cancelled)
+	for &file, i in files {
+		request := requests[i]
+		file.data, file.read_ok = request.data, request.error == 0 && !cancelled
+		if hits != len(files) && file.read_ok && file.data != nil {
+			_ = cache.put(&library_cache, file.path, {file.size, file.modified_ns}, file.data)
 		}
 	}
-}
-
-@(private)
-read_nfo :: proc(data: rawptr, path: string, _: u64) -> ([]u8, bool) {
-	load := cast(^Library_Load)data
-	for &request in load.nfos {
-		if request.path != path {continue}
-		if request.error != 0 || sync.atomic_load(&load.cancelled) {return nil, false}
-		bytes := request.data; request.data = nil
-		return bytes, true
-	}
-	return nil, false
 }
 
 request_series :: proc(directory: string) -> bool {

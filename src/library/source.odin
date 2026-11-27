@@ -12,9 +12,9 @@ Entry :: struct {
 }
 Source :: struct {
 	data:     rawptr,
+	// Fill each file's result in place. The scanner owns the returned bytes.
 	prefetch: proc(data: rawptr, files: []NFO_File),
 	list:     proc(data: rawptr, path: string) -> ([dynamic]Entry, bool),
-	read:     proc(data: rawptr, path: string, size: u64) -> ([]u8, bool),
 }
 
 list_local :: proc(_: rawptr, path: string) -> (result: [dynamic]Entry, ok: bool) {
@@ -30,7 +30,7 @@ list_local :: proc(_: rawptr, path: string) -> (result: [dynamic]Entry, ok: bool
 	return result, true
 }
 
-read_local :: proc(_: rawptr, path: string, _: u64) -> ([]u8, bool) {
+read_local :: proc(path: string) -> ([]u8, bool) {
 	data, err := os.read_entire_file(path, context.allocator)
 	return data, err == nil
 }
