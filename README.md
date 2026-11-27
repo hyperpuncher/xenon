@@ -50,7 +50,8 @@ Use `FFMPEG_AMLOGIC_PREFIX` if libmpv is staged separately. The ODROID
 payload includes this libmpv for Xenon only. The other libraries stay on the device.
 
 Before building and staging mpv 0.42.0, apply
-[the DTS-HD resume patch](patches/mpv-dts-hd-resume.patch).
+[the DTS-HD resume patch](patches/mpv-dts-hd-resume.patch) and
+[the Meson OSD patch](patches/mpv-meson-linear-osd.patch).
 
 webOS builds and diagnostics use the `ares` tools on PATH. Only TV installation
 uses the patched `ares-install` from `just setup-webos`, to avoid an SSH
