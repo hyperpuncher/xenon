@@ -10,14 +10,14 @@ Track_Option :: struct {
 }
 Track_Menu :: struct {
 	options:                            [dynamic]Track_Option, // owns labels
-	selected, request:                  i32,
+	selected:                           i32,
+	request:                            Maybe(i32),
 	row:                                int,
-	open, off:                          bool,
+	off:                                bool,
 	title, panel_id, row_id, button_id: string,
 }
 subtitle_menu := Track_Menu {
 	selected  = -1,
-	request   = -2,
 	off       = true,
 	title     = "Subtitles",
 	panel_id  = "subtitle-menu",
@@ -26,12 +26,13 @@ subtitle_menu := Track_Menu {
 }
 audio_menu := Track_Menu {
 	selected  = -1,
-	request   = -2,
 	title     = "Audio",
 	panel_id  = "audio-menu",
 	row_id    = "audio-row",
 	button_id = "player-audio",
 }
+
+active_track_menu: ^Track_Menu
 
 TRACK_ROWS :: 5
 
@@ -45,13 +46,13 @@ track_selected :: proc(menu: ^Track_Menu, row: int) -> bool {
 clear_track_menu :: proc(menu: ^Track_Menu) {
 	for option in menu.options {delete(option.label)}
 	delete(menu.options); menu.options = nil
-	menu.selected, menu.request, menu.row, menu.open = -1, -2, 0, false
+	menu.selected, menu.request, menu.row = -1, nil, 0
+	if active_track_menu == menu {active_track_menu = nil}
 }
 
 open_track_menu :: proc(menu: ^Track_Menu) {
 	if len(menu.options) == 0 {return}
-	audio_menu.open, subtitle_menu.open = false, false
-	menu.open, menu.row = true, 0
+	active_track_menu, menu.row = menu, 0
 	for option, i in menu.options {if option.stream == menu.selected {menu.row = i + int(menu.off)}}
 }
 
@@ -62,13 +63,19 @@ pick_track :: proc(menu: ^Track_Menu, row: int) {
 		if !option.supported {return}
 		menu.request = option.stream
 	}
-	menu.open = false
+	active_track_menu = nil
+}
+
+take_track_request :: proc(menu: ^Track_Menu) -> (stream: i32, ok: bool) {
+	stream, ok = menu.request.(i32)
+	menu.request = nil
+	return
 }
 
 track_menu_key :: proc(menu: ^Track_Menu, key: sdl.Keycode, repeated: bool) -> bool {
 	switch key {
 	case sdl.K_ESCAPE, sdl.K_AC_BACK:
-		if !repeated {menu.open = false}
+		if !repeated {active_track_menu = nil}
 	case sdl.K_UP:
 		menu.row = max(0, menu.row - 1)
 	case sdl.K_DOWN:
@@ -83,8 +90,7 @@ track_menu_key :: proc(menu: ^Track_Menu, key: sdl.Keycode, repeated: bool) -> b
 }
 
 track_key :: proc(key: sdl.Keycode, repeated: bool) -> bool {
-	if audio_menu.open {return track_menu_key(&audio_menu, key, repeated)}
-	if subtitle_menu.open {return track_menu_key(&subtitle_menu, key, repeated)}
+	if active_track_menu != nil {return track_menu_key(active_track_menu, key, repeated)}
 	menu: ^Track_Menu
 	if key == sdl.K_A || key == sdl.K_UP {menu = &audio_menu}
 	if key == sdl.K_DOWN || key == sdl.K_S {menu = &subtitle_menu}
@@ -94,20 +100,16 @@ track_key :: proc(key: sdl.Keycode, repeated: bool) -> bool {
 }
 
 track_pointer :: proc(click: bool) -> bool {
-	for menu in ([]^Track_Menu{&audio_menu, &subtitle_menu}) {
-		if menu.open {
-			if click {
-				start := track_first(menu)
-				for row in start ..< min(start + TRACK_ROWS, len(menu.options) + int(menu.off)) {
-					if clay.PointerOver(
-						clay.ID(menu.row_id, u32(row)),
-					) {pick_track(menu, row); break}
-				}
+	if menu := active_track_menu; menu != nil {
+		if click {
+			start := track_first(menu)
+			for row in start ..< min(start + TRACK_ROWS, len(menu.options) + int(menu.off)) {
+				if clay.PointerOver(clay.ID(menu.row_id, u32(row))) {pick_track(menu, row); break}
 			}
-			return true
 		}
+		return true
 	}
-	for menu in ([]^Track_Menu{&audio_menu, &subtitle_menu}) {
+	for menu in ([2]^Track_Menu{&audio_menu, &subtitle_menu}) {
 		if clay.PointerOver(clay.ID(menu.button_id)) {
 			if click {open_track_menu(menu)}
 			return true
@@ -117,16 +119,14 @@ track_pointer :: proc(click: bool) -> bool {
 }
 
 track_wheel :: proc(event: sdl.MouseWheelEvent) {
-	for menu in ([]^Track_Menu{&audio_menu, &subtitle_menu}) {
-		if !menu.open {continue}
-		menu.row = clamp(menu.row + wheel_steps(event), 0, len(menu.options) + int(menu.off) - 1)
-		clay.SetPointerState({-1, -1}, false)
-	}
+	menu := active_track_menu
+	if menu == nil {return}
+	menu.row = clamp(menu.row + wheel_steps(event), 0, len(menu.options) + int(menu.off) - 1)
+	clay.SetPointerState({-1, -1}, false)
 }
 
 track_layout :: proc(renderer: ^sdl.Renderer) {
-	for menu in ([]^Track_Menu{&audio_menu, &subtitle_menu}) {
-		if !menu.open {continue}
+	if menu := active_track_menu; menu != nil {
 		if clay.UI(clay.ID(menu.panel_id))(
 		{
 			layout = {

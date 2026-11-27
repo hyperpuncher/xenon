@@ -65,14 +65,7 @@ player_hide_controls :: proc(c: ^Player_Controls) {
 }
 
 player_controls_visible :: proc(c: Player_Controls, paused, buffering: bool, now: u64) -> bool {
-	return(
-		paused ||
-		buffering ||
-		c.seek_pending ||
-		subtitle_menu.open ||
-		audio_menu.open ||
-		now < c.until \
-	)
+	return paused || buffering || c.seek_pending || active_track_menu != nil || now < c.until
 }
 
 player_shown_position :: proc(c: Player_Controls, position: f64) -> f64 {
@@ -297,7 +290,7 @@ draw_player :: proc(
 							sizing = {clay.SizingFixed(56), clay.SizingFixed(56)},
 							padding = clay.PaddingAll(8),
 						},
-						backgroundColor = pressed(id) ? MUTED : (audio_menu.open || clay.PointerOver(id) ? FOCUS : clay.Color{}),
+						backgroundColor = pressed(id) ? MUTED : (active_track_menu == &audio_menu || clay.PointerOver(id) ? FOCUS : clay.Color{}),
 						cornerRadius = clay.CornerRadiusAll(12),
 					},
 					) {tinted_icon(renderer, .Audio_lines, TEXT, 40)}
@@ -310,7 +303,7 @@ draw_player :: proc(
 							sizing = {clay.SizingFixed(56), clay.SizingFixed(56)},
 							padding = clay.PaddingAll(8),
 						},
-						backgroundColor = pressed(id) ? MUTED : (subtitle_menu.open || clay.PointerOver(id) ? FOCUS : clay.Color{}),
+						backgroundColor = pressed(id) ? MUTED : (active_track_menu == &subtitle_menu || clay.PointerOver(id) ? FOCUS : clay.Color{}),
 						cornerRadius = clay.CornerRadiusAll(12),
 					},
 					) {tinted_icon(renderer, .Captions, subtitle_menu.selected != -1 ? TEXT : MUTED, 40)}

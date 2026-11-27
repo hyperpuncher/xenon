@@ -70,25 +70,32 @@ audio_menu_selects_supported_tracks_without_an_off_row_or_hover_activation :: pr
 		),
 	)
 	toggle, target := player_pointer(renderer, x, y, false, 100)
-	testing.expect(t, !toggle && target < 0 && !audio_menu.open)
+	testing.expect(t, !toggle && target < 0 && active_track_menu == nil)
 	_, _ = player_pointer(renderer, x, y, true, 100, true)
-	testing.expect(t, audio_menu.open && audio_menu.row == 1)
+	testing.expect(t, active_track_menu == &audio_menu && audio_menu.row == 1)
 	assert(track_key(sdl.K_DOWN, false))
 	assert(track_key(sdl.K_RETURN, true))
-	testing.expect_value(t, audio_menu.request, -2)
+	_, requested := take_track_request(&audio_menu)
+	testing.expect(t, !requested)
 	assert(track_key(sdl.K_RETURN, false))
-	testing.expect_value(t, audio_menu.request, 3)
-	audio_menu.request = -2
+	stream, queued := take_track_request(&audio_menu)
+	testing.expect(t, queued && stream == 3)
+	_, requested = take_track_request(&audio_menu)
+	testing.expect(t, !requested, "a track choice is consumed once")
 	assert(track_key(sdl.K_UP, false))
 	track_wheel({integer_y = 10})
 	pick_track(&audio_menu, 0)
-	testing.expect(t, audio_menu.open && audio_menu.request == -2)
+	testing.expect(t, active_track_menu == &audio_menu && audio_menu.request == nil)
 	pick_track(&audio_menu, 1)
-	testing.expect_value(t, audio_menu.request, 2)
+	stream, queued = take_track_request(&audio_menu)
+	testing.expect(t, queued && stream == 2)
 	append(&subtitle_menu.options, Track_Option{4, strings.clone("eng · subrip"), true})
 	open_track_menu(&audio_menu)
 	open_track_menu(&subtitle_menu)
-	testing.expect(t, !audio_menu.open && subtitle_menu.open)
-	pick_track(&subtitle_menu, 0)
-	testing.expect_value(t, subtitle_menu.request, -1)
+	clear_track_menu(&audio_menu)
+	testing.expect(
+		t,
+		active_track_menu == &subtitle_menu,
+		"clearing the other menu must not close this one",
+	)
 }

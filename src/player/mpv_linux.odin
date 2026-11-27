@@ -628,18 +628,14 @@ play_platform :: proc(req: Request) -> Result {
 				}
 			}
 
-			if ui.audio_menu.request != -2 {
-				req_id := ui.audio_menu.request
-				ui.audio_menu.request = -2
+			if req_id, ok := ui.take_track_request(&ui.audio_menu); ok {
 				if req_id >= 0 {
 					_ = mpv_set_property_string(mpv, "aid", fmt.ctprintf("%d", req_id))
 					ui.audio_menu.selected = req_id
 				}
 				controls.dirty = true
 			}
-			if ui.subtitle_menu.request != -2 {
-				req_id := ui.subtitle_menu.request
-				ui.subtitle_menu.request = -2
+			if req_id, ok := ui.take_track_request(&ui.subtitle_menu); ok {
 				if req_id < 0 {
 					_ = mpv_set_property_string(mpv, "sid", "no")
 				} else {

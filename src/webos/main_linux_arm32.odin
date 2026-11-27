@@ -290,7 +290,7 @@ run :: proc() -> bool {
 					_ = ui.set_pointer(renderer, -1, -1, false)
 					handle_remote(ui.input_key(event.key.raw, event.key.key), event.key.repeat)
 				case .MOUSE_WHEEL:
-					if session != nil && (ui.subtitle_menu.open || ui.audio_menu.open) {
+					if session != nil && ui.active_track_menu != nil {
 						ui.track_wheel(event.wheel)
 						show_controls()
 					} else if session == nil && library_mode {
@@ -333,15 +333,14 @@ run :: proc() -> bool {
 			start_player(ui.play_start, external = external)
 			clear_video_surface(renderer)
 		}
-		if session != nil && ui.audio_menu.request != -2 {
-			index := ui.audio_menu.request
-			ui.audio_menu.request = -2
-			change_audio(index)
+		if session != nil {
+			if index, ok := ui.take_track_request(&ui.audio_menu); ok {change_audio(index)}
 		}
-		if session != nil && ui.subtitle_menu.request != -2 {
-			index := ui.subtitle_menu.request
-			ui.subtitle_menu.request = -2
-			if !change_subtitle(index) {finish_playback()}
+		if session != nil {
+			if index, ok := ui.take_track_request(&ui.subtitle_menu);
+			   ok && !change_subtitle(index) {
+				finish_playback()
+			}
 		}
 		if session != nil && running && !poll_player() {finish_playback()}
 		if session != nil && running {
