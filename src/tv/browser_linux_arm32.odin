@@ -1,7 +1,7 @@
 package main
 
 import ui "../browser"
-import "../nfs"
+import "../remote"
 import sdl "vendor:sdl3"
 
 handle_remote :: proc(key: sdl.Keycode, repeated: bool) {
@@ -41,13 +41,8 @@ handle_pointer :: proc(renderer: ^sdl.Renderer, x, y: f32, down, click: bool) {
 	}
 }
 
-nfs_media_url :: proc(path: string) -> string {return nfs.file_url(
-		library_config.export_url,
-		path,
-	)}
-
 clear_video_surface :: proc(renderer: ^sdl.Renderer) {
-	if library_mode {submit_artwork(false)}
+	if library_mode {remote.submit_artwork(false)}
 	_ = sdl.SetRenderDrawColor(renderer, 0, 0, 0, 0)
 	_ = sdl.RenderClear(renderer)
 	_ = sdl.RenderPresent(renderer)

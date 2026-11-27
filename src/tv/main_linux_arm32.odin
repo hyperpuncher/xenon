@@ -1,6 +1,7 @@
 package main
 
 import ui "../browser"
+import "../remote"
 import subs "../subtitles"
 import "base:runtime"
 import "core:c"
@@ -15,6 +16,7 @@ import "core:sys/posix"
 import sdl "vendor:sdl3"
 
 APP_ID :: "org.hyperpuncher.xenon"
+LIBRARY_CONFIG :: "/media/developer/xenon/library.json"
 source: string
 audio_stream: i32 = -1
 running := true
@@ -29,15 +31,8 @@ pending: enum {
 	Resume,
 }
 pending_position: f64
+library_mode, library_dirty: bool
 library_frame_ms: u64
-worker_event: u32
-
-// Results remain in their owned slots. The event only interrupts the UI wait.
-wake_ui :: proc() {
-	event: sdl.Event
-	event.type = sdl.EventType(worker_event)
-	if !sdl.PushEvent(&event) {fmt.eprintln("worker wake failed:", sdl.GetError())}
-}
 
 number :: proc(value: json.Value) -> f64 {
 	#partial switch v in value {case json.Float:
@@ -169,10 +164,10 @@ run :: proc() -> bool {
 	ui_initialized: bool
 	defer {
 		_ = stop_player()
-		close_progress()
+		remote.close_progress()
 		write_state(true)
 		if ui_initialized {ui.close()}
-		if library_mode {close_library()}
+		if library_mode {remote.close_library()}
 		if renderer != nil {sdl.DestroyRenderer(renderer)}
 		close_tv_cursor()
 		close_window()
@@ -239,12 +234,9 @@ run :: proc() -> bool {
 	ui_initialized = true
 	if !ui.init(renderer) {fmt.eprintln(sdl.GetError()); return false}
 	ui.load_settings()
-	worker_event = sdl.RegisterEvents(1)
-	if worker_event ==
-	   0 {fmt.eprintln("cannot register worker event:", sdl.GetError()); return false}
-	start_progress()
+	remote.start_progress()
 	if library_mode {
-		start_library()
+		remote.start_library(LIBRARY_CONFIG)
 		library_dirty = true
 	}
 	last_state, last_animation_frame, last_controls_frame, last_progress_save: u64
@@ -252,7 +244,7 @@ run :: proc() -> bool {
 	state_dirty := true
 	for running && !window_closing && window_visible && sync.atomic_load(&interrupted) == 0 {
 		poll_services()
-		if library_mode {poll_library(renderer)}
+		if library_mode && remote.poll_library(renderer, session != nil) {library_dirty = true}
 		switch pending {
 		case .Open:
 			paused = false
@@ -322,7 +314,7 @@ run :: proc() -> bool {
 			}
 		}
 		if library_mode && ui.play_request != "" {
-			delete(source); source = nfs_media_url(ui.play_request)
+			delete(source); source = remote.media_url(ui.play_request)
 			ui.play_request = ""
 			ui.notice = ""
 			play_error = ""
@@ -386,7 +378,7 @@ run :: proc() -> bool {
 			if !ui.draw(renderer) {fmt.eprintln(sdl.GetError()); return false}
 			library_frame_ms = sdl.GetTicks() - frame_started
 			state_dirty = true
-			submit_artwork()
+			remote.submit_artwork()
 			last_animation_frame = sdl.GetTicks()
 			library_dirty = false
 		}

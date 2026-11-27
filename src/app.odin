@@ -49,7 +49,7 @@ run_app :: proc(config_path: string = "") -> bool {
 
 	dirty := true
 	for ui.running {
-		if remote.poll_library(renderer, false) {
+		if remote.poll_library(renderer) {
 			dirty = true
 		}
 
@@ -81,7 +81,7 @@ run_app :: proc(config_path: string = "") -> bool {
 				fmt.eprintln(sdl.GetError())
 				return false
 			}
-			remote.submit_artwork(true)
+			remote.submit_artwork()
 			dirty = false
 		}
 

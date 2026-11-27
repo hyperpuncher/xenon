@@ -43,22 +43,24 @@ saved_last_played :: proc(item: library.Item) -> i64 {
 	return progress.last_played(&watch_store, prefix, descendants = series)
 }
 
-save_progress :: proc(url: string, position: f64, finished: bool) {
-	if watch_path == "" || url == "" {return}
+// Returns true if saving progress changed the order of the visible library.
+save_progress :: proc(url: string, position: f64, finished: bool) -> bool {
+	if watch_path == "" || url == "" {return false}
 	played_at: i64
 	if position >= 0 && position != progress.get(&watch_store, url) {
 		played_at = time.to_unix_nanoseconds(time.now())
 	}
 	progress.record(&watch_store, url, position, finished, played_at)
-	if played_at > 0 &&
-	   ui.preferences.sort == .Last_Played &&
-	   ui.series_index < 0 &&
-	   len(ui.visible) > 0 {
-		ui.refresh_items(ui.visible[ui.selected])
-	}
+	reordered :=
+		played_at > 0 &&
+		ui.preferences.sort == .Last_Played &&
+		ui.series_index < 0 &&
+		len(ui.visible) > 0
+	if reordered {ui.refresh_items(ui.visible[ui.selected])}
 	if !progress.save(&watch_store, watch_path) {
 		fmt.eprintln("cannot save playback positions:", watch_path)
 	}
+	return reordered
 }
 
 close_progress :: proc() {

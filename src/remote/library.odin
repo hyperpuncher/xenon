@@ -38,12 +38,8 @@ library_cache: cache.Store
 loaded_series: [dynamic]string
 wake_event: u32
 
-init_wake :: proc() {
-	if wake_event == 0 {
-		wake_event = sdl.RegisterEvents(1)
-	}
-}
-
+// The result stays in the worker's slot. The event only interrupts the UI wait.
+@(private)
 wake_ui :: proc() {
 	if wake_event == 0 {return}
 	event: sdl.Event
@@ -85,7 +81,7 @@ read_library_config_bytes :: proc(explicit_path: string) -> ([]u8, bool) {
 }
 
 start_library :: proc(config_path: string = "") {
-	init_wake()
+	wake_event = sdl.RegisterEvents(1)
 	ui.play_enabled, ui.async_images, ui.loading = true, true, true
 	ui.request_episodes = request_series
 	data, ok := read_library_config_bytes(config_path)
@@ -362,6 +358,7 @@ close_library :: proc() {
 	cache.destroy(&library_cache)
 	library.destroy(&library_load.episodes)
 	library.destroy(&library_load.catalog)
+	// Keep warm catalog paths valid until the artwork workers have stopped.
 	library.destroy(&library_load.warm)
 	ui.catalog = {}
 	delete(loaded_series); loaded_series = nil
