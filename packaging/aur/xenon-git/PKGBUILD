@@ -1,0 +1,38 @@
+# Maintainer: hyperpuncher
+pkgname=xenon-git
+pkgver=r0
+pkgrel=1
+pkgdesc='lightweight native NFS media browser and HDR10 player'
+arch=('x86_64' 'aarch64')
+url='https://github.com/hyperpuncher/xenon'
+license=('Zlib AND ISC AND OFL-1.1')
+depends=('glibc' 'hicolor-icon-theme' 'libass' 'libjpeg-turbo' 'libnfs' 'mpv'
+	'sdl3' 'sdl3_image' 'sdl3_ttf')
+provides=("xenon=$pkgver")
+conflicts=('xenon')
+makedepends=('git' 'just' 'odin>=dev_2026_10')
+options=('!debug')
+source=("xenon::git+$url.git#branch=main")
+sha256sums=('SKIP')
+
+pkgver() {
+	cd "$srcdir/xenon" || return 1
+	local _version
+	if _version=$(git describe --tags --long --match 'v[0-9]*' --abbrev=7 2>/dev/null); then
+		printf '%s\n' "${_version#v}" | sed 's/-/.r/;s/-/./g'
+	else
+		printf 'r%s.g%s\n' "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+	fi
+}
+
+build() {
+	cd "$srcdir/xenon" || return 1
+	just release
+}
+
+package() {
+	cd "$srcdir/xenon" || return 1
+	local _bin=build/linux/xenon
+	if [[ $CARCH == aarch64 ]]; then _bin=build/linux-arm64/xenon; fi
+	sh packaging/linux/install.sh "$pkgdir" "$pkgname" "$_bin"
+}

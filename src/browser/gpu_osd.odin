@@ -11,7 +11,7 @@ import ttf "vendor:sdl3/ttf"
 GPU_OSD_MAX_ASSETS :: 255
 GPU_OSD_MAX_ITEMS :: 128
 
-// Matches struct mpv_xenon_item in patches/mpv-gpu-osd.patch.
+// Matches the mpv_xenon_set_overlay_cb hook in slate's patched libmpv.
 GPU_OSD_Item :: struct {
 	box:    sdl.FRect,
 	radius: f32,

@@ -21,14 +21,27 @@ build platform="linux":
 	#!/usr/bin/env bash
 	set -euo pipefail
 	case {{quote(platform)}} in
-		linux)
-			just _clay
-			odin build src -vet -out:build/linux/xenon
-			;;
-		odroid) bash scripts/build-odroid.sh ;;
+		linux) bash scripts/build-linux.sh ;;
+		amd64|arm64) bash scripts/build-linux.sh {{quote(platform)}} ;;
 		webos) bash scripts/build-webos.sh ;;
-		*) echo 'expected linux, odroid, or webos' >&2; exit 2 ;;
+		*) echo 'expected linux, amd64, arm64, or webos' >&2; exit 2 ;;
 	esac
+
+# Build the native Linux release binary (used by PKGBUILD).
+release:
+	bash scripts/build-linux.sh
+
+bundle: release
+	#!/usr/bin/env bash
+	set -euo pipefail
+	arch=x64; bin=build/linux/xenon
+	if [[ $(uname -m) == aarch64 ]]; then arch=arm64; bin=build/linux-arm64/xenon; fi
+	sh packaging/linux/bundle.sh "build/release/xenon-linux-$arch.tar.zst" "$bin"
+
+check-packaging:
+	shellcheck packaging/linux/*.sh scripts/build-linux.sh scripts/install-odroid.sh
+	shellcheck --shell=bash --exclude=SC2034,SC2154 packaging/aur/xenon-bin/PKGBUILD.in packaging/aur/xenon-git/PKGBUILD
+	desktop-file-validate app/linux/xenon.desktop
 
 # Install an existing artifact without rebuilding or launching it.
 install platform device="":

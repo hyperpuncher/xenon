@@ -2,7 +2,7 @@
 Type=Application
 Name=xenon
 Comment=NFS cinema library and HDR10 player
-Exec=sh -c "exec ~/.local/bin/xenon"
+Exec=xenon
 Icon=xenon
 Terminal=false
 Categories=AudioVideo;Video;Player;

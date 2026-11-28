@@ -34,9 +34,8 @@ just test
 artifacts; install copies an existing artifact and does not launch it.
 
 ```sh
-# ODROID: install sdl3_ttf with pacman, then sync the ARM64 sysroot.
-# Include /opt/ffmpeg-amlogic from the device for hardware-enabled libmpv.
-ARM64_SYSROOT=/path/to/odroid-sysroot just build odroid
+# Linux arm64: native on aarch64, or cross-compiled against ~/.cache/arm64-sysroot (override with SYSROOT).
+just build arm64
 just install odroid
 
 # webOS: prepare the pinned SDK and runtime once, then build the IPK.
@@ -45,13 +44,8 @@ just build webos
 just install webos
 ```
 
-ODROID builds read libraries from the sysroot, not from another project.
-Use `FFMPEG_AMLOGIC_PREFIX` if libmpv is staged separately. The ODROID
-payload includes this libmpv for Xenon only. The other libraries stay on the device.
-
-Before building and staging mpv 0.42.0, apply
-[the DTS-HD resume patch](patches/mpv-dts-hd-resume.patch) and
-[the Meson OSD patch](patches/mpv-meson-linear-osd.patch).
+Linux builds produce standard FHS binaries linked against system libraries
+(`packaging/linux/install.sh` and `packaging/aur/xenon-git/PKGBUILD`).
 
 webOS builds and diagnostics use the `ares` tools on PATH. Only TV installation
 uses the patched `ares-install` from `just setup-webos`, to avoid an SSH

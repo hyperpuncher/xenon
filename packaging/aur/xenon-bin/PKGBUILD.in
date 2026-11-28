@@ -1,0 +1,22 @@
+# Maintainer: hyperpuncher
+pkgname=xenon-bin
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc='lightweight native NFS media browser and HDR10 player'
+arch=('x86_64' 'aarch64')
+url='https://github.com/hyperpuncher/xenon'
+license=('Zlib AND ISC AND OFL-1.1')
+depends=('glibc' 'hicolor-icon-theme' 'libass' 'libjpeg-turbo' 'libnfs' 'mpv'
+	'sdl3' 'sdl3_image' 'sdl3_ttf')
+provides=("xenon=$pkgver")
+conflicts=('xenon')
+options=('!strip' '!debug')
+source_x86_64=("$pkgname-$pkgver-linux-x64.tar.zst::$url/releases/download/v$pkgver/xenon-linux-x64.tar.zst")
+source_aarch64=("$pkgname-$pkgver-linux-arm64.tar.zst::$url/releases/download/v$pkgver/xenon-linux-arm64.tar.zst")
+sha256sums_x86_64=('@SHA256_X86_64@')
+sha256sums_aarch64=('@SHA256_AARCH64@')
+
+package() {
+	cd "$srcdir" || return 1
+	sh packaging/linux/install.sh "$pkgdir" "$pkgname"
+}
