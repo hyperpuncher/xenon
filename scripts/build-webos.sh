@@ -11,7 +11,7 @@ if [[ -d $stage ]]; then trash -- "$stage"; fi
 mkdir -p "$work" "$stage/lib" "$stage/licenses"
 bash scripts/build-clay.sh "$work" "$work/clay.a" "$cc" "$sdk/bin/arm-webos-linux-gnueabi-ar" "${cpu[@]}"
 "$compiler" build src/webos -target:linux_arm32 -microarch:cortex-a9 -build-mode:obj \
-	-use-single-module -out:"$work/xenon.o" -o:speed -debug -vet
+	-use-single-module -out:"$work/xenon.o" -o:speed -source-code-locations:filename -vet
 "$cxx" -shared -fPIC -std=c++11 -O2 "${cpu[@]}" \
 	-I"$sysroot/usr/include/starfish-media-pipeline" vendor/starfish/StarfishMediaAPIs_C.cpp \
 	-lplayerAPIs -Wl,-soname,libplayerAPIs_C.so -o "$stage/lib/libplayerAPIs_C.so"

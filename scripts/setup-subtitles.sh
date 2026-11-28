@@ -32,7 +32,13 @@ ff_source="$WEBOS_TOOLCHAIN/src/ffmpeg"
 mkdir -p "$root/ffmpeg-build"
 (
 	cd "$root/ffmpeg-build"
-	"$ff_source/configure" --prefix="$root/ffmpeg" --target-os=linux --arch=arm --cpu=cortex-a9 --enable-cross-compile --cross-prefix="$sdk/bin/arm-webos-linux-gnueabi-" --sysroot="$sysroot" --pkg-config="$sdk/bin/pkg-config" --extra-cflags='-march=armv7-a -mfpu=neon -mfloat-abi=softfp' --enable-shared --disable-static --disable-programs --disable-doc --disable-debug --disable-asm --disable-autodetect --disable-everything --disable-avdevice --disable-avfilter --disable-swscale --disable-swresample --disable-network --disable-openssl --enable-zlib --enable-demuxer=mov,matroska,srt,ass --enable-muxer=adts,h264,hevc,obu --enable-parser=aac,vp9,h264,hevc,av1 --enable-decoder=aac,vp9,h264,hevc,av1,subrip --enable-bsf=h264_mp4toannexb,hevc_mp4toannexb,av1_metadata --enable-protocol=file
+	# FFmpeg embeds its configure arguments in the shared libraries.
+	rel_sdk=$(realpath --relative-to="$PWD" "$sdk")
+	rel_sysroot=$(realpath --relative-to="$PWD" "$sysroot")
+	"$ff_source/configure" --prefix=../ffmpeg --target-os=linux --arch=arm --cpu=cortex-a9 \
+		--enable-cross-compile --cross-prefix="$rel_sdk/bin/arm-webos-linux-gnueabi-" \
+		--sysroot="$rel_sysroot" --pkg-config="$rel_sdk/bin/pkg-config" \
+		--extra-cflags='-march=armv7-a -mfpu=neon -mfloat-abi=softfp' --enable-shared --disable-static --disable-programs --disable-doc --disable-debug --disable-asm --disable-autodetect --disable-everything --disable-avdevice --disable-avfilter --disable-swscale --disable-swresample --disable-network --disable-openssl --enable-zlib --enable-demuxer=mov,matroska,srt,ass --enable-muxer=adts,h264,hevc,obu --enable-parser=aac,vp9,h264,hevc,av1 --enable-decoder=aac,vp9,h264,hevc,av1,subrip --enable-bsf=h264_mp4toannexb,hevc_mp4toannexb,av1_metadata --enable-protocol=file
 	make -j"${JOBS:-4}"
 	make install
 )
