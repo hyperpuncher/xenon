@@ -143,6 +143,19 @@ index_library :: proc(directory: string, episodes: bool) -> library.Catalog {
 }
 
 @(private)
+reconnect_library :: proc() -> bool {
+	client, err := nfs.connect(library_config.export_url)
+	delete(err)
+	old: ^nfs.NFS_Context
+	if sync.guard(&library_load.mutex) {
+		old = library_load.client
+		library_load.client = client
+	}
+	if old != nil {nfs.nfs_destroy_context(old)}
+	return client != nil
+}
+
+@(private)
 load_library :: proc(_: ^thread.Thread) {
 	client, err := nfs.connect(library_config.export_url)
 	sync.mutex_lock(&library_load.mutex)
@@ -181,7 +194,19 @@ load_library :: proc(_: ^thread.Thread) {
 		library_load.pending_series = ""
 		library_load.episode_directory = directory
 		sync.mutex_unlock(&library_load.mutex)
-		episodes := index_library(directory, true)
+		episodes: library.Catalog
+		if library_load.client != nil || reconnect_library() {
+			episodes = index_library(directory, true)
+			if len(episodes.issues) > 0 && !sync.atomic_load(&library_load.cancelled) {
+				fmt.eprintln("library episode scan failed; reconnecting NFS")
+				if reconnect_library() {
+					library.destroy(&episodes)
+					episodes = index_library(directory, true)
+				}
+			}
+		} else {
+			append(&episodes.issues, strings.clone("cannot connect to NFS"))
+		}
 		sync.mutex_lock(&library_load.mutex)
 		library_load.episodes = episodes
 		library_load.episodes_ready = true
@@ -310,7 +335,11 @@ poll_library :: proc(renderer: ^sdl.Renderer, playing: bool = false) -> bool {
 		if ui.series_index >= 0 && ui.catalog.items[ui.series_index].directory == directory {
 			ui.episodes_loading = false
 			ui.refresh_items()
-			if len(ui.visible) == 0 {ui.notice = "no episodes could be loaded"}
+			if len(ui.visible) == 0 {
+				ui.notice = "no episodes could be loaded"
+			} else if ui.notice == "no episodes could be loaded" {
+				ui.notice = ""
+			}
 		}
 		dirty = true
 	}

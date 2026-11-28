@@ -36,7 +36,7 @@ connect :: proc(source: string) -> (^NFS_Context, string) {
 	   nil {nfs_destroy_context(client); return nil, strings.clone("invalid NFS export URL")}
 	defer nfs_destroy_url(url)
 	nfs_set_timeout(client, 5000)
-	nfs_set_autoreconnect(client, 0)
+	nfs_set_autoreconnect(client, 2)
 	nfs_set_readonly(client, 1)
 	if nfs_mount(client, url.server, url.path) < 0 {
 		message := strings.clone(string(nfs_get_error(client)))

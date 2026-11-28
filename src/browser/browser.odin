@@ -82,6 +82,7 @@ back :: proc() {
 	if detail {detail = false; return}
 	if series_index >= 0 {
 		episodes_loading = false
+		if notice == "no episodes could be loaded" {notice = ""}
 		parent := series_index
 		series_index = -1
 		season, focus = -1, .Grid
