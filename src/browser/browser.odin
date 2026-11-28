@@ -89,7 +89,6 @@ back :: proc() {
 		refresh_items(parent)
 		return
 	}
-	running = false
 }
 
 handle_key :: proc(key: sdl.Keycode, repeated: bool = false) {

@@ -116,6 +116,8 @@ series_show_seasons_and_ok_plays_the_selected_episode :: proc(t: ^testing.T) {
 	testing.expect_value(t, series_index, -1)
 	testing.expect_value(t, selected, 0)
 	testing.expect(t, running)
+	handle_key(sdl.K_AC_BACK)
+	testing.expect(t, running, "back at the root screen must not close the app")
 }
 
 @(test)
