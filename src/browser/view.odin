@@ -102,6 +102,14 @@ hero_art :: proc(item: library.Item) -> library.Item {
 	return item
 }
 
+selected_item :: proc() -> (library.Item, bool) {
+	if len(visible) > 0 {return catalog.items[visible[selected]], true}
+	if series_index >= 0 && series_index < len(catalog.items) {
+		return catalog.items[series_index], true
+	}
+	return {}, false
+}
+
 // Center the visible uppercase glyphs, not the font's ascender/descender box.
 quality_badge :: proc(value: string) {
 	width: c.int
@@ -242,7 +250,8 @@ layout :: proc(renderer: ^sdl.Renderer) {
 			if clay.UI()({layout = {sizing = {clay.SizingGrow(), clay.SizingFit()}}}) {}
 			icon_button(renderer, clay.ID("settings-button"), .Settings, focus == .Settings)
 		}
-		if len(visible) == 0 {
+		item, has_item := selected_item()
+		if !has_item {
 			if current_view_loading() {
 				centered_spinner(renderer)
 			} else {
@@ -250,7 +259,6 @@ layout :: proc(renderer: ^sdl.Renderer) {
 			}
 			return
 		}
-		item := catalog.items[visible[selected]]
 		artwork := hero_art(item)
 		if clay.UI(clay.ID("hero"))(
 		{layout = {sizing = {clay.SizingGrow(), clay.SizingGrow()}, padding = {0, 0, 16, 0}}},
@@ -287,7 +295,7 @@ layout :: proc(renderer: ^sdl.Renderer) {
 				},
 				) {
 					first := true
-					year := series_index >= 0 ? season_year() : item.year
+					year := series_index >= 0 && len(visible) > 0 ? season_year() : item.year
 					for value, i in ([]string{item.quality, item.hdr != "" ? "HDR" : "", rating_label(item), year, runtime_label(item.runtime)}) {
 						if value == "" {continue}
 						if !first {label("•", 0, MUTED)}
@@ -303,6 +311,12 @@ layout :: proc(renderer: ^sdl.Renderer) {
 				},
 				) {label(plot_excerpt(item.plot), 1)}
 			}
+		}
+		if len(visible) == 0 {
+			if !episodes_loading {
+				label(notice != "" ? notice : "no items in this view", 1, MUTED)
+			}
+			return
 		}
 		if detail {
 			label("playback is not available in the desktop preview", 1, MUTED)
@@ -444,8 +458,9 @@ open_hero_fade :: proc(renderer: ^sdl.Renderer) -> bool {
 }
 
 render_hero :: proc(renderer: ^sdl.Renderer) -> bool {
-	if len(visible) == 0 {return true}
-	item := hero_art(catalog.items[visible[selected]])
+	selected_entry, ok := selected_item()
+	if !ok {return true}
+	item := hero_art(selected_entry)
 	width, height := backdrop_pixels()
 	texture := texture_for(renderer, item.fanart_path, width, height, backdrop = true)
 	if texture == nil &&

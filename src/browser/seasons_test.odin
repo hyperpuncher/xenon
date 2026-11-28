@@ -117,3 +117,55 @@ series_show_seasons_and_ok_plays_the_selected_episode :: proc(t: ^testing.T) {
 	testing.expect_value(t, selected, 0)
 	testing.expect(t, running)
 }
+
+@(test)
+entering_a_series_keeps_its_backdrop_without_a_fullscreen_spinner :: proc(t: ^testing.T) {
+	defer {
+		delete(catalog.items); catalog = {}
+		delete(visible); visible = nil
+		delete(seasons); seasons = nil
+		selected = 0; series_index = -1
+		season = -1
+		tab = .Movie; detail = false; focus = .Grid; running = true
+		async_images = false
+		catalog_loading, episodes_loading = false, false
+		request_episodes = nil; notice = ""
+	}
+	backdrop := "/tv/Show/fanart.jpg"
+	append(
+		&catalog.items,
+		{kind = .Series, title = "Show", directory = "/tv/Show", fanart_path = backdrop},
+	)
+	tab, async_images = .Series, true
+	request_episodes = proc(_: string) -> bool {return true}
+	refresh_items()
+
+	surface := sdl.CreateSurface(1920, 1080, .RGBA32)
+	assert(surface != nil)
+	defer sdl.DestroySurface(surface)
+	renderer := sdl.CreateSoftwareRenderer(surface)
+	assert(renderer != nil)
+	defer sdl.DestroyRenderer(renderer)
+	assert(init(renderer))
+	defer close()
+
+	art := sdl.CreateSurface(32, 18, .RGBA32)
+	assert(art != nil)
+	assert(sdl.ClearSurface(art, 0.2, 0.8, 0.3, 1))
+	w, h := backdrop_pixels()
+	publish_image(renderer, {path = backdrop, width = w, height = h, backdrop = true}, art)
+	sdl.DestroySurface(art)
+
+	handle_key(sdl.K_RETURN)
+	assert(draw(renderer))
+	testing.expect(t, !spinner_visible, "entering a series must not flash a fullscreen spinner")
+	// A second draw verifies trim_images kept the backdrop texture cached.
+	assert(draw(renderer))
+	green: u8
+	assert(sdl.ReadSurfacePixel(surface, 1500, 300, nil, &green, nil, nil))
+	testing.expect(
+		t,
+		green > 120,
+		"series backdrop must stay visible and cached while episodes load",
+	)
+}
