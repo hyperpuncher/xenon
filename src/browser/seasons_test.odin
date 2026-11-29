@@ -2,6 +2,7 @@
 package browser
 
 import clay "../../vendor/clay"
+import "../library"
 import "core:testing"
 import sdl "vendor:sdl3"
 
@@ -169,5 +170,159 @@ entering_a_series_keeps_its_backdrop_without_a_fullscreen_spinner :: proc(t: ^te
 		t,
 		green > 120,
 		"series backdrop must stay visible and cached while episodes load",
+	)
+}
+
+@(test)
+series_opens_on_last_played_episode_sync_and_async :: proc(t: ^testing.T) {
+	defer {
+		delete(catalog.items); catalog = {}
+		delete(visible); visible = nil
+		delete(seasons); seasons = nil
+		selected = 0; series_index = -1
+		season = -1
+		tab = .Movie; detail = false; focus = .Grid; running = true
+		played_lookup = nil; request_episodes = nil; episodes_loading = false
+	}
+	append(&catalog.items, {kind = .Series, title = "Show", directory = "/tv/Show"})
+	played_lookup = proc(item: library.Item) -> i64 {
+		switch item.media_path {
+		case "/tv/Show/S1E1.mkv":
+			return 100
+		case "/tv/Show/S2E2.mkv":
+			return 300
+		case "/tv/Show/S2E1.mkv":
+			return 200
+		}
+		return 0
+	}
+	tab = .Series
+	request_episodes = proc(_: string) -> bool {return true}
+	refresh_items()
+
+	// Async load: enter series before episodes exist, then populate and refresh.
+	handle_key(sdl.K_RETURN)
+	testing.expect_value(t, series_index, 0)
+	testing.expect_value(t, season, -1)
+	append(
+		&catalog.items,
+		{
+			kind = .Episode,
+			title = "Ep 1",
+			directory = "/tv/Show/Season 1",
+			media_path = "/tv/Show/S1E1.mkv",
+			season = 1,
+			episode = 1,
+		},
+	)
+	append(
+		&catalog.items,
+		{
+			kind = .Episode,
+			title = "Ep 1",
+			directory = "/tv/Show/Season 2",
+			media_path = "/tv/Show/S2E1.mkv",
+			season = 2,
+			episode = 1,
+		},
+	)
+	append(
+		&catalog.items,
+		{
+			kind = .Episode,
+			title = "Ep 2",
+			directory = "/tv/Show/Season 2",
+			media_path = "/tv/Show/S2E2.mkv",
+			season = 2,
+			episode = 2,
+		},
+	)
+	episodes_loading = false
+	refresh_items()
+	testing.expect_value(t, season, 2)
+	testing.expect_value(t, selected, 1)
+	testing.expect_value(t, catalog.items[visible[selected]].media_path, "/tv/Show/S2E2.mkv")
+
+	// Manually switching seasons must not snap back to the last played episode.
+	choose_season(1)
+	testing.expect_value(t, season, 1)
+	testing.expect_value(t, selected, 0)
+
+	// Backing out and re-entering with episodes already loaded jumps again.
+	back()
+	request_episodes = nil
+	handle_key(sdl.K_RETURN)
+	testing.expect_value(t, season, 2)
+	testing.expect_value(t, selected, 1)
+}
+
+@(test)
+card_progress_badges_render_for_movies_and_episodes_only :: proc(t: ^testing.T) {
+	defer {
+		delete(catalog.items); catalog = {}
+		delete(visible); visible = nil
+		delete(seasons); seasons = nil
+		selected = 0; series_index = -1
+		season = -1
+		tab = .Movie; detail = false; focus = .Grid; running = true
+		resume_lookup = nil; played_lookup = nil
+	}
+	append(&catalog.items, {kind = .Movie, title = "A", media_path = "/m/in-progress.mkv"})
+	append(&catalog.items, {kind = .Movie, title = "B", media_path = "/m/watched.mkv"})
+	append(&catalog.items, {kind = .Movie, title = "C", media_path = "/m/unplayed.mkv"})
+	append(&catalog.items, {kind = .Series, title = "Show", directory = "/tv/Show"})
+	resume_lookup = proc(path: string) -> f64 {
+		return path == "/m/in-progress.mkv" ? 420 : 0
+	}
+	played_lookup = proc(item: library.Item) -> i64 {
+		if item.kind == .Series {return 500}
+		if item.media_path == "/m/in-progress.mkv" ||
+		   item.media_path == "/m/watched.mkv" {return 500}
+		return 0
+	}
+	testing.expect_value(t, card_progress(catalog.items[0]), Progress_State.In_Progress)
+	testing.expect_value(t, card_progress(catalog.items[1]), Progress_State.Watched)
+	testing.expect_value(t, card_progress(catalog.items[2]), Progress_State.None)
+	testing.expect_value(t, card_progress(catalog.items[3]), Progress_State.None)
+
+	tab = .Movie
+	refresh_items()
+	surface := sdl.CreateSurface(1920, 1080, .RGBA32)
+	assert(surface != nil)
+	defer sdl.DestroySurface(surface)
+	renderer := sdl.CreateSoftwareRenderer(surface)
+	assert(renderer != nil)
+	defer sdl.DestroyRenderer(renderer)
+	assert(init(renderer))
+	defer close()
+	assert(draw(renderer))
+
+	badge0 := clay.GetElementData(clay.ID("card-progress", 0))
+	badge1 := clay.GetElementData(clay.ID("card-progress", 1))
+	badge2 := clay.GetElementData(clay.ID("card-progress", 2))
+	testing.expect(t, badge0.found, "in-progress movie must have a progress badge")
+	testing.expect(t, badge1.found, "watched movie must have a progress badge")
+	testing.expect(t, !badge2.found, "unplayed movie must not have a progress badge")
+
+	// Verify the selected card's badge outer ring uses the focus color seamlessly.
+	r, g, b: u8
+	box := badge0.boundingBox
+	assert(
+		sdl.ReadSurfacePixel(surface, i32(box.x + box.width / 2), i32(box.y + 3), &r, &g, &b, nil),
+	)
+	testing.expect(
+		t,
+		r > 220 && g > 220 && b > 220,
+		"selected card badge ring must match focus border",
+	)
+
+	// Series cards on the root rail must not show a progress badge.
+	tab = .Series
+	refresh_items()
+	assert(draw(renderer))
+	testing.expect(
+		t,
+		!clay.GetElementData(clay.ID("card-progress", 0)).found,
+		"series card must not have a progress badge",
 	)
 }

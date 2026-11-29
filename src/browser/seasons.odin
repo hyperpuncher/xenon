@@ -25,6 +25,24 @@ collect_seasons :: proc() {
 	for value in seasons {if value > 0 {season = value; break}}
 }
 
+later_episode :: proc(a, b: library.Item) -> bool {
+	return a.season != b.season ? a.season > b.season : a.episode > b.episode
+}
+
+last_played_episode :: proc() -> (best: int, ok: bool) {
+	if series_index < 0 || played_lookup == nil {return -1, false}
+	latest: i64
+	for item, i in catalog.items {
+		if !library.belongs_to(item, catalog.items[series_index]) {continue}
+		stamp := played_lookup(item)
+		if stamp <= 0 {continue}
+		if !ok || stamp > latest || (stamp == latest && later_episode(item, catalog.items[best])) {
+			best, latest, ok = i, stamp, true
+		}
+	}
+	return
+}
+
 season_index :: proc() -> int {
 	for value, i in seasons {if value == season {return i}}
 	return 0

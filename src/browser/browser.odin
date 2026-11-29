@@ -33,6 +33,13 @@ sort_available :: proc() -> bool {return series_index < 0 && !detail && len(visi
 
 // Keep the item at keep, when it is still visible, instead of its position.
 refresh_items :: proc(keep := -1) {
+	keep := keep
+	if series_index >= 0 && season < 0 {
+		if target, ok := last_played_episode(); ok {
+			season = catalog.items[target].season
+			if keep < 0 {keep = target}
+		}
+	}
 	collect_seasons()
 	clear(&visible)
 	for item, i in catalog.items {

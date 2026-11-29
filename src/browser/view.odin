@@ -389,11 +389,13 @@ layout :: proc(renderer: ^sdl.Renderer) {
 							},
 						},
 						) {
+							frame_color :=
+								i == selected && focus == .Grid ? TEXT : (clay.PointerOver(clay.ID("card", u32(i))) ? MUTED : clay.Color{})
 							// Fit the frame to the image, not to its letterboxed slot.
 							if clay.UI(clay.ID("card-frame", u32(i)))(
 							{
 								layout = {padding = clay.PaddingAll(6)},
-								backgroundColor = i == selected && focus == .Grid ? TEXT : (clay.PointerOver(clay.ID("card", u32(i))) ? MUTED : clay.Color{}),
+								backgroundColor = frame_color,
 								cornerRadius = clay.CornerRadiusAll(22),
 							},
 							) {
@@ -407,6 +409,12 @@ layout :: proc(renderer: ^sdl.Renderer) {
 										centered_spinner(renderer)
 									}
 								}
+								card_progress_badge(
+									renderer,
+									i,
+									catalog.items[visible[i]],
+									frame_color,
+								)
 							}
 						}
 						if series_index >= 0 {
@@ -437,16 +445,25 @@ layout :: proc(renderer: ^sdl.Renderer) {
 	}
 }
 
+hero_visibility :: proc(u, v: f32) -> f32 {
+	t := clamp((u * 128 - 24) / 90, 0, 1)
+	left := 0.82 * (1 - t * t * (3 - 2 * t))
+	bottom := clamp((v * 128 - 38) / 76, 0, 1)
+	return (1 - left) * (1 - bottom * bottom)
+}
+
 // Bake the dark overlay once. Only a small texture is stretched across the artwork.
 open_hero_fade :: proc(renderer: ^sdl.Renderer) -> bool {
 	if hero_fade != nil {return true}
 	pixels: [128 * 128][4]u8
 	for y in 0 ..< 128 {
 		for x in 0 ..< 128 {
-			t := clamp((f32(x) - 24) / 90, 0, 1)
-			left := 0.82 * (1 - t * t * (3 - 2 * t))
-			bottom := clamp((f32(y) - 38) / 76, 0, 1)
-			pixels[y * 128 + x] = {0, 0, 0, u8((1 - (1 - left) * (1 - bottom * bottom)) * 255)}
+			pixels[y * 128 + x] = {
+				0,
+				0,
+				0,
+				u8((1 - hero_visibility(f32(x) / 128, f32(y) / 128)) * 255),
+			}
 		}
 	}
 	hero_fade = sdl.CreateTexture(renderer, .RGBA32, .STATIC, 128, 128)
@@ -457,7 +474,11 @@ open_hero_fade :: proc(renderer: ^sdl.Renderer) -> bool {
 	)
 }
 
+hero_texture: ^sdl.Texture
+hero_uv: sdl.FRect
+
 render_hero :: proc(renderer: ^sdl.Renderer) -> bool {
+	hero_texture, hero_uv = nil, {}
 	selected_entry, ok := selected_item()
 	if !ok {return true}
 	item := hero_art(selected_entry)
@@ -487,6 +508,8 @@ render_hero :: proc(renderer: ^sdl.Renderer) -> bool {
 		dest.w / scale,
 		dest.h / scale,
 	}
+	hero_texture = texture
+	hero_uv = {source.x / w, source.y / h, source.w / w, source.h / h}
 	return(
 		sdl.RenderTexture(renderer, texture, &source, &dest) &&
 		open_hero_fade(renderer) &&
@@ -602,11 +625,39 @@ render_commands :: proc(
 		case .ScissorEnd:
 			resize(&clips, len(clips) - 1)
 			if !sdl.SetRenderClipRect(renderer, &clips[len(clips) - 1]) {return false}
+		case .Custom:
+			if cmd.renderData.custom.customData == &backdrop_cutout_marker &&
+			   !draw_backdrop_cutout(
+					   renderer,
+					   rect,
+					   cmd.renderData.custom.cornerRadius,
+				   ) {return false}
 		case:
 			fmt.eprintln("unsupported render command:", cmd.commandType); return false
 		}
 	}
 	return sdl.RenderPresent(renderer)
+}
+
+// Single-pass faded backdrop fill so the 1px AA fringe never leaks unfaded hero art.
+draw_backdrop_cutout :: proc(
+	renderer: ^sdl.Renderer,
+	rect: sdl.FRect,
+	corners: clay.CornerRadius,
+) -> bool {
+	vis := hero_visibility((rect.x + rect.w / 2) / 1920, (rect.y + rect.h / 2) / 1080)
+	if hero_texture == nil || vis <= 0.004 {
+		return rounded_shape(renderer, rect, corners, {0, 0, 0, 255})
+	}
+	fade_uv := sdl.FRect{rect.x / 1920, rect.y / 1080, rect.w / 1920, rect.h / 1080}
+	art_uv := sdl.FRect {
+		hero_uv.x + fade_uv.x * hero_uv.w,
+		hero_uv.y + fade_uv.y * hero_uv.h,
+		fade_uv.w * hero_uv.w,
+		fade_uv.h * hero_uv.h,
+	}
+	shade := vis * 255
+	return rounded_shape(renderer, rect, corners, {shade, shade, shade, 255}, hero_texture, art_uv)
 }
 
 runtime_label :: proc(value: string) -> string {

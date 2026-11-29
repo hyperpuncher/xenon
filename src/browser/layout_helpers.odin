@@ -77,6 +77,62 @@ tinted_icon :: proc(renderer: ^sdl.Renderer, icon: Icon, color: clay.Color, size
 	art(texture, size, size)
 }
 
+Progress_State :: enum {
+	None,
+	In_Progress,
+	Watched,
+}
+
+card_progress :: proc(item: library.Item) -> Progress_State {
+	if item.kind == .Series {return .None}
+	if resume_lookup != nil && resume_lookup(item.media_path) > 0 {return .In_Progress}
+	if played_lookup != nil && played_lookup(item) > 0 {return .Watched}
+	return .None
+}
+
+backdrop_cutout_marker: byte
+
+// Corner progress badge for movie and episode cards. Uses the same 6px ring
+// as card-frame so the focus border merges into the badge without a gap.
+card_progress_badge :: proc(
+	renderer: ^sdl.Renderer,
+	index: int,
+	item: library.Item,
+	frame_color: clay.Color,
+) {
+	CIRCLE :: 46
+	RING :: 6
+	ICON :: 36
+	state := card_progress(item)
+	if state == .None {return}
+	icon: Icon = state == .Watched ? .Circle_check : .Circle_fading_play
+	if clay.UI(clay.ID("card-progress", u32(index)))(
+	{
+		layout = {padding = clay.PaddingAll(RING)},
+		backgroundColor = frame_color,
+		cornerRadius = clay.CornerRadiusAll(CIRCLE / 2 + RING),
+		floating = {
+			attachTo = .Parent,
+			attachment = {element = .RightBottom, parent = .RightBottom},
+			offset = {-26, 16},
+			pointerCaptureMode = .Passthrough,
+			clipTo = .AttachedParent,
+		},
+	},
+	) {
+		if clay.UI()(
+		{
+			layout = {
+				sizing = {clay.SizingFixed(CIRCLE), clay.SizingFixed(CIRCLE)},
+				childAlignment = {x = .Center, y = .Center},
+			},
+			cornerRadius = clay.CornerRadiusAll(CIRCLE / 2),
+			custom = {customData = &backdrop_cutout_marker},
+		},
+		) {tinted_icon(renderer, icon, TEXT, ICON)}
+	}
+}
+
 centered_spinner :: proc(renderer: ^sdl.Renderer) {
 	spinner_texture = icon_texture(renderer, .Loader_circle)
 	spinner_visible = spinner_visible || spinner_texture != nil
