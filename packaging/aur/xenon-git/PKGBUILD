@@ -27,12 +27,10 @@ pkgver() {
 
 build() {
 	cd "$srcdir/xenon" || return 1
-	just release
+	just build linux release
 }
 
 package() {
 	cd "$srcdir/xenon" || return 1
-	local _bin=build/linux/xenon
-	if [[ $CARCH == aarch64 ]]; then _bin=build/linux-arm64/xenon; fi
-	sh packaging/linux/install.sh "$pkgdir" "$pkgname" "$_bin"
+	sh packaging/linux/install.sh "$pkgdir" "$pkgname"
 }

@@ -1,10 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-device=${1:-odroid}
-bin=build/linux-arm64/xenon
+profile=${1:-dev}
+device=${2:-odroid}
+case "$profile" in
+dev | release) ;;
+*)
+	echo 'expected dev or release' >&2
+	exit 2
+	;;
+esac
+bin=build/linux-arm64/$profile/xenon
 [[ -x "$bin" ]] || {
-	echo 'missing arm64 binary; run just build arm64 first' >&2
+	echo "missing arm64 binary; run just build arm64 $profile first" >&2
 	exit 1
 }
 stage=$(mktemp -d)

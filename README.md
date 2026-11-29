@@ -31,6 +31,9 @@ just dev /path/to/media
 just test
 ```
 
+for the odroid, run `just build arm64 && just install odroid`. add `release`
+as the second argument to both recipes to build and install the optimized artifact.
+
 ### webOS
 
 ```sh

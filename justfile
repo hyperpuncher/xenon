@@ -1,3 +1,5 @@
+linux_arch := if arch() == "aarch64" { "arm64" } else { "amd64" }
+release_arch := if arch() == "aarch64" { "arm64" } else { "x64" }
 app_id := `jq -r .id app/webos/appinfo.json`
 
 default:
@@ -18,26 +20,19 @@ check: _clay
 	odin check src/probe -vet
 
 # Build an artifact without accessing a device.
-build platform="linux":
+build platform="linux" profile="dev":
 	#!/usr/bin/env bash
 	set -euo pipefail
+	case {{quote(profile)}} in dev|release) ;; *) echo 'expected dev or release' >&2; exit 2 ;; esac
 	case {{quote(platform)}} in
-		linux) bash scripts/build-linux.sh ;;
-		amd64|arm64) bash scripts/build-linux.sh {{quote(platform)}} ;;
-		webos) bash scripts/build-webos.sh ;;
+		linux) bash scripts/build-linux.sh '' {{quote(profile)}} ;;
+		amd64|arm64) bash scripts/build-linux.sh {{quote(platform)}} {{quote(profile)}} ;;
+		webos) bash scripts/build-webos.sh {{quote(profile)}} ;;
 		*) echo 'expected linux, amd64, arm64, or webos' >&2; exit 2 ;;
 	esac
 
-# Build the optimized Linux release binary (used by PKGBUILD).
-release platform="":
-	bash scripts/build-linux.sh {{quote(platform)}} release
-
-bundle: release
-	#!/usr/bin/env bash
-	set -euo pipefail
-	arch=x64; bin=build/linux/xenon
-	if [[ $(uname -m) == aarch64 ]]; then arch=arm64; bin=build/linux-arm64/xenon; fi
-	sh packaging/linux/bundle.sh "build/release/xenon-linux-$arch.tar.zst" "$bin"
+bundle: (build "linux" "release")
+	sh packaging/linux/bundle.sh build/release/xenon-linux-{{release_arch}}.tar.zst
 
 check-packaging:
 	shellcheck packaging/linux/*.sh scripts/build-linux.sh scripts/install-odroid.sh
@@ -45,24 +40,25 @@ check-packaging:
 	desktop-file-validate app/linux/xenon.desktop
 
 # Install an existing artifact without rebuilding or launching it.
-install platform device="":
+install platform profile="dev" device="":
 	#!/usr/bin/env bash
 	set -euo pipefail
+	case {{quote(profile)}} in dev|release) ;; *) echo 'expected dev or release' >&2; exit 2 ;; esac
 	case {{quote(platform)}} in
-		odroid) bash scripts/install-odroid.sh {{quote(device)}} ;;
-		webos) bash scripts/install-webos.sh {{quote(device)}} ;;
+		odroid) bash scripts/install-odroid.sh {{quote(profile)}} {{quote(device)}} ;;
+		webos) bash scripts/install-webos.sh {{quote(profile)}} {{quote(device)}} ;;
 		*) echo 'expected odroid or webos' >&2; exit 2 ;;
 	esac
 
 # Preview the mounted library. Does not access the TV.
 dev root:
 	just build
-	build/linux/xenon {{quote(root)}}
+	build/linux-{{linux_arch}}/dev/xenon {{quote(root)}}
 
 # Save a PNG with the real offscreen UI. Does not access the TV.
 snapshot root output:
 	just build
-	build/linux/xenon {{quote(root)}} --snapshot {{quote(output)}}
+	build/linux-{{linux_arch}}/dev/xenon {{quote(root)}} --snapshot {{quote(output)}}
 
 # Inspect server-generated NFO files without SDL or TV access.
 catalog root:

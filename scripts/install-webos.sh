@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-device=${1:-tv-ssh}
-package=build/webos/xenon.ipk
+profile=${1:-dev}
+device=${2:-tv-ssh}
+package=build/webos/$profile/xenon.ipk
 [[ -f "$package" ]] || {
-	echo 'no webOS artifact; run just build webos first' >&2
+	echo "no webOS artifact; run just build webos $profile first" >&2
 	exit 1
 }
 # The stock installer loses the SSH exec channel after uploading via SFTP on this TV.

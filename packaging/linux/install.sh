@@ -3,13 +3,9 @@ set -eu
 # Run from the source tree or extracted Linux archive.
 dest=${1:?package root required}
 package=${2:-xenon}
-if [ -n "${3:-}" ]; then
-	bin=$3
-elif [ -f build/linux/xenon ]; then
-	bin=build/linux/xenon
-else
-	bin=build/linux-arm64/xenon
-fi
+arch=amd64
+if [ "$(uname -m)" = "aarch64" ]; then arch=arm64; fi
+bin=${3:-build/linux-$arch/release/xenon}
 install -Dm755 "$bin" "$dest/usr/bin/xenon"
 install -Dm644 app/linux/xenon.desktop "$dest/usr/share/applications/xenon.desktop"
 install -Dm644 app/icon.svg "$dest/usr/share/icons/hicolor/scalable/apps/xenon.svg"

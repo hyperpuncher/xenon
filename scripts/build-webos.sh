@@ -1,17 +1,26 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 022
+profile=${1:-dev}
+case "$profile" in
+dev) odin_flags=(-debug) ;;
+release) odin_flags=(-o:speed) ;;
+*)
+	echo 'expected dev or release' >&2
+	exit 2
+	;;
+esac
 bash scripts/setup-webos.sh
 source scripts/webos-env.sh
-out=build/webos
+out=build/webos/$profile
 stage=$out/app
-work=build/webos-obj
+work=build/webos-obj/$profile
 # Start with an empty package so removed dependencies cannot remain in it.
 if [[ -d $stage ]]; then trash -- "$stage"; fi
 mkdir -p "$work" "$stage/lib" "$stage/licenses"
 bash scripts/build-clay.sh "$work" "$work/clay.a" "$cc" "$sdk/bin/arm-webos-linux-gnueabi-ar" "${cpu[@]}"
 "$compiler" build src/webos -target:linux_arm32 -microarch:cortex-a9 -build-mode:obj \
-	-use-single-module -out:"$work/xenon.o" -o:speed -source-code-locations:filename -vet
+	-use-single-module -out:"$work/xenon.o" "${odin_flags[@]}" -source-code-locations:filename -vet
 "$cxx" -shared -fPIC -std=c++11 -O2 "${cpu[@]}" \
 	-I"$sysroot/usr/include/starfish-media-pipeline" vendor/starfish/StarfishMediaAPIs_C.cpp \
 	-lplayerAPIs -Wl,-soname,libplayerAPIs_C.so -o "$stage/lib/libplayerAPIs_C.so"

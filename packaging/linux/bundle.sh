@@ -1,7 +1,9 @@
 #!/bin/sh
 set -eu
 out=${1:?output .tar.zst path required}
-bin=${2:-build/linux/xenon}
+arch=amd64
+if [ "$(uname -m)" = "aarch64" ]; then arch=arm64; fi
+bin=build/linux-$arch/release/xenon
 mkdir -p "$(dirname "$out")"
 tar --zstd -cf "$out" \
 	"$bin" \
