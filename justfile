@@ -10,6 +10,7 @@ _clay:
 fmt:
 	odinfmt src -w
 	odinfmt vendor/clay -w
+	shfmt -w scripts packaging
 
 check: _clay
 	odin check src -vet
@@ -27,9 +28,9 @@ build platform="linux":
 		*) echo 'expected linux, amd64, arm64, or webos' >&2; exit 2 ;;
 	esac
 
-# Build the native Linux release binary (used by PKGBUILD).
-release:
-	bash scripts/build-linux.sh
+# Build the optimized Linux release binary (used by PKGBUILD).
+release platform="":
+	bash scripts/build-linux.sh {{quote(platform)}} release
 
 bundle: release
 	#!/usr/bin/env bash

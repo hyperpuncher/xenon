@@ -7,7 +7,7 @@ if [[ $(uname -m) == aarch64 ]]; then native=linux-arm64; fi
 archive=${2:-vendor/clay/$native/clay.a}
 compiler=${3:-cc}
 archiver=${4:-ar}
-shift $(( $# < 4 ? $# : 4 ))
+shift $(($# < 4 ? $# : 4))
 object=$build_dir/clay.o
 inputs=$(sha256sum "$0" src/native/clay.c vendor/clay/clay.h)
 key=$(printf '%s\n' "$inputs" "$(command -v "$compiler")" "$("$compiler" --version)" "$archiver" "$@" | sha256sum)
