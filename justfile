@@ -1,6 +1,8 @@
 linux_arch := if arch() == "aarch64" { "arm64" } else { "amd64" }
 release_arch := if arch() == "aarch64" { "arm64" } else { "x64" }
 app_id := `jq -r .id app/webos/appinfo.json`
+vet_flags := "-vet -vet-cast -vet-style -vet-semicolon -vet-tabs"
+project_packages := "browser,cache,library,main,nfs,playback,player,preferences,progress,remote,storage,subtitles"
 
 default:
 	@just --list
@@ -15,9 +17,9 @@ fmt:
 	shfmt -w scripts packaging
 
 check: _clay
-	odin check src -vet
-	odin check src/catalog -vet
-	odin check src/probe -vet
+	odin check src {{vet_flags}} -vet-packages={{project_packages}}
+	odin check src/catalog {{vet_flags}}
+	odin check src/probe {{vet_flags}}
 
 # Build an artifact without accessing a device.
 build platform="linux" profile="dev":
@@ -51,13 +53,11 @@ install platform profile="dev" device="":
 	esac
 
 # Preview the mounted library. Does not access the TV.
-dev root:
-	just build
+dev root: build
 	build/linux-{{linux_arch}}/dev/xenon {{quote(root)}}
 
 # Save a PNG with the real offscreen UI. Does not access the TV.
-snapshot root output:
-	just build
+snapshot root output: build
 	build/linux-{{linux_arch}}/dev/xenon {{quote(root)}} --snapshot {{quote(output)}}
 
 # Inspect server-generated NFO files without SDL or TV access.
@@ -67,8 +67,8 @@ catalog root:
 
 test: _clay
 	mkdir -p build
-	odin test src -all-packages -vet -out:build/xenon-test -define:ODIN_TEST_THREADS=1
-	odin test src/webos -vet -out:build/native-request-test -define:ODIN_TEST_THREADS=1
+	odin test src -all-packages {{vet_flags}} -vet-packages={{project_packages}} -out:build/xenon-test -define:ODIN_TEST_THREADS=1 -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
+	odin test src/webos {{vet_flags}} -out:build/native-request-test -define:ODIN_TEST_THREADS=1 -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
 	bash scripts/test-reader.sh
 
 # Read packets without a display or hardware decoder.
