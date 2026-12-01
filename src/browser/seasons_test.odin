@@ -326,3 +326,52 @@ card_progress_badges_render_for_movies_and_episodes_only :: proc(t: ^testing.T) 
 		"series card must not have a progress badge",
 	)
 }
+
+@(test)
+episodes_can_navigate_up_to_tabs_and_settings :: proc(t: ^testing.T) {
+	defer {
+		delete(catalog.items); catalog = {}
+		delete(visible); visible = nil
+		delete(seasons); seasons = nil
+		selected = 0; series_index = -1
+		season = -1
+		tab = .Movie; detail = false; focus = .Grid; running = true
+		play_enabled = false; play_request = ""; notice = ""
+	}
+	append(&catalog.items, {kind = .Movie, title = "Film", media_path = "/m/film.mkv"})
+	append(&catalog.items, {kind = .Series, title = "Show", directory = "/tv/Show"})
+	append(
+		&catalog.items,
+		{
+			kind = .Episode,
+			title = "Ep 1",
+			directory = "/tv/Show/Season 1",
+			season = 1,
+			episode = 1,
+		},
+	)
+	tab = .Series
+	refresh_items()
+	activate()
+	testing.expect_value(t, series_index, 1)
+	testing.expect_value(t, focus, Focus.Grid)
+
+	handle_key(sdl.K_UP)
+	testing.expect_value(t, focus, Focus.Season)
+	handle_key(sdl.K_UP)
+	testing.expect_value(t, focus, Focus.Tabs)
+	handle_key(sdl.K_RIGHT)
+	testing.expect_value(t, focus, Focus.Settings)
+	handle_key(sdl.K_DOWN)
+	testing.expect_value(t, focus, Focus.Season)
+	handle_key(sdl.K_DOWN)
+	testing.expect_value(t, focus, Focus.Grid)
+
+	// Switching to Movies tab from inside a series exits the series view.
+	handle_key(sdl.K_UP)
+	handle_key(sdl.K_UP)
+	handle_key(sdl.K_LEFT)
+	testing.expect_value(t, series_index, -1)
+	testing.expect_value(t, tab, library.Kind.Movie)
+	testing.expect_value(t, focus, Focus.Tabs)
+}

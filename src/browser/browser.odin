@@ -97,6 +97,12 @@ back :: proc() {
 	}
 }
 
+@(private = "file")
+focus_below_tabs :: proc() -> Focus {
+	if series_index >= 0 && len(seasons) > 0 {return .Season}
+	return sort_available() ? .Sort : .Grid
+}
+
 handle_key :: proc(key: sdl.Keycode, repeated: bool = false) {
 	if repeated &&
 	   (key == sdl.K_ESCAPE ||
@@ -124,7 +130,7 @@ handle_key :: proc(key: sdl.Keycode, repeated: bool = false) {
 		case sdl.K_LEFT:
 			focus = .Tabs
 		case sdl.K_DOWN, sdl.K_ESCAPE, sdl.K_AC_BACK:
-			focus = sort_available() ? .Sort : .Grid
+			focus = focus_below_tabs()
 		}
 		return
 	}
@@ -148,19 +154,24 @@ handle_key :: proc(key: sdl.Keycode, repeated: bool = false) {
 			choose_season(seasons[index])
 		} else if focus == .Tabs {
 			if key == sdl.K_RIGHT && tab == .Series {focus = .Settings; return}
-			select_tab(key == sdl.K_LEFT ? .Movie : .Series)
+			next := key == sdl.K_LEFT ? library.Kind.Movie : library.Kind.Series
+			if series_index >= 0 && next != tab {
+				back()
+				focus = .Tabs
+			}
+			select_tab(next)
 		} else {
 			selected = clamp(selected + (key == sdl.K_LEFT ? -1 : 1), 0, max(0, len(visible) - 1))
 		}
 	case sdl.K_UP:
 		if detail {return}
 		if series_index >= 0 {
-			focus = .Season
+			focus = focus == .Grid && len(seasons) > 0 ? .Season : .Tabs
 			return
 		}
 		if focus != .Tabs {focus = sort_available() ? .Sort : .Tabs}
 	case sdl.K_DOWN:
-		focus = focus == .Tabs && sort_available() ? .Sort : .Grid
+		focus = focus == .Tabs ? focus_below_tabs() : .Grid
 	}
 }
 
