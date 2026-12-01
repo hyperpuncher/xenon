@@ -54,7 +54,6 @@ close :: proc() {
 	close_settings_store()
 	clear_subtitles()
 	clear_track_menu(&audio_menu)
-	cancel_resume()
 	resume_lookup, played_lookup = nil, nil
 	play_start = 0
 	clear_images()

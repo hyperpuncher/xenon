@@ -55,7 +55,7 @@ wheel_steps :: proc(event: sdl.MouseWheelEvent) -> int {
 
 library_wheel :: proc(event: sdl.MouseWheelEvent) {
 	if settings_open {settings_row = clamp(settings_row + wheel_steps(event), 0, 12); clear_pointer(); return}
-	if resume.path != "" || detail || len(visible) == 0 {return}
+	if detail || len(visible) == 0 {return}
 	steps := wheel_steps(event)
 	if steps == 0 {return}
 	selected = clamp(selected + steps, 0, len(visible) - 1)
@@ -67,14 +67,6 @@ library_pointer :: proc(renderer: ^sdl.Renderer, x, y: f32, down, click: bool) {
 	if !set_pointer(renderer, x, y, down) || !click {return}
 	if settings_open {settings_pointer(); return}
 	if clay.PointerOver(clay.ID("settings-button")) {open_settings(); return}
-	if resume.path != "" {
-		for start_over, i in ([]bool{false, true}) {
-			if clay.PointerOver(
-				clay.ID("resume-choice", u32(i)),
-			) {choose_resume(start_over); return}
-		}
-		return
-	}
 	if detail {return}
 	if sort_available() && clay.PointerOver(clay.ID("sort-button")) {
 		cycle_sort()

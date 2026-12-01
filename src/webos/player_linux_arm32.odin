@@ -117,7 +117,6 @@ start_player :: proc(
 	subtitle: i32 = -2,
 	external: [dynamic]player.External_Sub = nil,
 ) {
-	ui.cancel_resume()
 	if !stop_player() {
 		unused := external
 		remote.destroy_subtitles(&unused)

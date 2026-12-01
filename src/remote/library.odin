@@ -290,8 +290,7 @@ poll_library :: proc(renderer: ^sdl.Renderer, playing: bool = false) -> bool {
 	sync.mutex_lock(&library_load.mutex)
 	attach :=
 		library_load.ready &&
-		(!library_load.refresh_ok ||
-				(ui.series_index < 0 && !playing && ui.resume.path == "" && ui.play_request == ""))
+		(!library_load.refresh_ok || (ui.series_index < 0 && !playing && ui.play_request == ""))
 	if attach {library_load.ready = false}
 	episodes_ready, directory, episodes :=
 		library_load.episodes_ready, library_load.episode_directory, library_load.episodes

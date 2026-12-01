@@ -85,7 +85,6 @@ activate :: proc() {
 
 back :: proc() {
 	if settings_open {finish_settings(); return}
-	if resume.path != "" {cancel_resume(); return}
 	if detail {detail = false; return}
 	if series_index >= 0 {
 		episodes_loading = false
@@ -105,7 +104,6 @@ handle_key :: proc(key: sdl.Keycode, repeated: bool = false) {
 			   key == sdl.K_RETURN ||
 			   key == sdl.K_KP_ENTER) {return}
 	if settings_open {settings_key(key, repeated); return}
-	if resume.path != "" {resume_key(key); return}
 	if key == sdl.K_S || key == sdl.K_COMMA {if !repeated {open_settings()}; return}
 	// A focused control owns the key until it is left.
 	if focus == .Sort {
