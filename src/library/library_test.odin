@@ -61,6 +61,27 @@ episode_numbers_and_series_year_come_from_nfo :: proc(t: ^testing.T) {
 }
 
 @(test)
+combination_nfo_ignores_trailing_urls :: proc(t: ^testing.T) {
+	movie_nfo := "<movie><title>Arrival</title><year>2016</year></movie>\nhttps://www.imdb.com/title/tt2543164/\n"
+	item, ok := parse_nfo(movie_nfo)
+	defer destroy_item(item)
+	testing.expect(t, ok)
+	testing.expect_value(t, item.kind, Kind.Movie)
+	testing.expect_value(t, item.title, "Arrival")
+
+	show_nfo := "<tvshow><title>Dark</title></tvshow>\r\nhttps://www.themoviedb.org/tv/70523\r\nhttp://thetvdb.com/?tab=series&id=334824"
+	show, ok_show := parse_nfo(show_nfo)
+	defer destroy_item(show)
+	testing.expect(t, ok_show)
+	testing.expect_value(t, show.kind, Kind.Series)
+	testing.expect_value(t, show.title, "Dark")
+
+	garbage, ok_garbage := parse_nfo("<movie><title>Bad</title></movie>\nnot a url")
+	defer destroy_item(garbage)
+	testing.expect(t, !ok_garbage)
+}
+
+@(test)
 invalid_metadata_does_not_become_a_library_item :: proc(t: ^testing.T) {
 	for source in ([]string{"", "<movie><title>x</wrong></movie>", "<movie><title /></movie>", "<music><title>ignore</title></music>"}) {
 		item, ok := parse_nfo(source)

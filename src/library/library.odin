@@ -42,8 +42,37 @@ NFO_OPTIONS :: xml.Options {
 	flags = {.Ignore_Unsupported, .Decode_SGML_Entities},
 }
 
+@(private = "file")
+nfo_xml_slice :: proc(input: string) -> string {
+	// Kodi combination NFOs can append scraper URLs after the closing root tag.
+	for tag in ([3]string{"</movie>", "</tvshow>", "</episodedetails>"}) {
+		if idx := strings.last_index(input, tag); idx >= 0 {
+			tail := strings.trim_space(input[idx + len(tag):])
+			if tail == "" {return input}
+			all_urls := true
+			it := tail
+			for line in strings.split_lines_iterator(&it) {
+				trimmed := strings.trim_space(line)
+				if trimmed == "" {continue}
+				if !strings.has_prefix(trimmed, "http://") &&
+				   !strings.has_prefix(trimmed, "https://") {
+					all_urls = false
+					break
+				}
+			}
+			if all_urls {return input[:idx + len(tag)]}
+		}
+	}
+	return input
+}
+
 parse_nfo :: proc(input: string) -> (Item, bool) {
-	doc, err := xml.parse(input, NFO_OPTIONS, error_handler = nil, allocator = context.allocator)
+	doc, err := xml.parse(
+		nfo_xml_slice(input),
+		NFO_OPTIONS,
+		error_handler = nil,
+		allocator = context.allocator,
+	)
 	defer xml.destroy(doc)
 	if err != .None {return {}, false}
 	return read_document(doc)
