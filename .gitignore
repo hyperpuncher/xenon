@@ -7,3 +7,4 @@ vendor/clay/linux-arm64/*.a
 vendor/clay/linux-arm64/*.a.key
 /library.json
 app/webos/library.json
+/.agents/skills
