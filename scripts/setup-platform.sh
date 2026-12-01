@@ -36,13 +36,6 @@ meson setup --reconfigure "$root/build/xkbcommon" "$root/src/xkbcommon" --prefix
 # Build only the runtime library, not cross-compiled test programs.
 meson compile -C "$root/build/xkbcommon" xkbcommon -j "$jobs"
 DESTDIR="$sysroot" meson install -C "$root/build/xkbcommon" --no-rebuild
-# Build the app's network stack in the private SDK, never on the TV.
-cmake -S "$root/src/zlib" -B "$root/build/zlib" -G Ninja \
-	-DCMAKE_TOOLCHAIN_FILE="$sdk/share/buildroot/toolchainfile.cmake" \
-	-DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_BUILD_TYPE=Release \
-	-DCMAKE_C_FLAGS="$cflags" -DZLIB_BUILD_TESTING=OFF
-cmake --build "$root/build/zlib" --parallel "$jobs"
-DESTDIR="$sysroot" cmake --install "$root/build/zlib"
 cmake -S scripts/platform -B "$root/build/platform" -G Ninja \
 	-DSOURCE_ROOT="$root/src" -DCMAKE_SYSTEM_NAME=Linux \
 	-DCMAKE_TOOLCHAIN_FILE="$sdk/share/buildroot/toolchainfile.cmake" \
@@ -62,7 +55,6 @@ for library in libgcc_s.so.1 libatomic.so.1; do
 done
 "$sdk/bin/arm-webos-linux-gnueabi-strip" --strip-unneeded "$platform"/runtime/*.so.*
 mkdir -p "$platform/licenses"
-cp "$root/src/zlib/LICENSE" "$platform/licenses/zlib.txt"
 for component in SDL SDL_ttf SDL_image; do
 	cp "$root/src/$component/LICENSE.txt" "$platform/licenses/$component.txt"
 done

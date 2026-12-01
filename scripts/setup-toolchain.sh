@@ -42,7 +42,7 @@ for spec in 'odin odin-arm32-softfp.patch' 'src/SDL sdl3-webos.patch'; do
 done
 (
 	cd "$root/odin"
-	LLVM_CONFIG="$llvm" CPPFLAGS='-DGIT_SHA="1bc18e5"' ./build_odin.sh release
+	LLVM_CONFIG="$llvm" CPPFLAGS='-DGIT_SHA="709b1cf"' ./build_odin.sh release
 )
 touch "$root/ready-toolchain-$stamp"
 printf 'webOS SDK and patched Odin compiler built\n'
