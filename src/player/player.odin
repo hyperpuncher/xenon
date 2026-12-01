@@ -1,5 +1,7 @@
 package player
 
+import sdl "vendor:sdl3"
+
 External_Sub :: struct {
 	url:   string,
 	title: string,
@@ -11,6 +13,7 @@ Request :: struct {
 	title:     string,
 	start_sec: f64,
 	subtitles: []External_Sub,
+	renderer:  ^sdl.Renderer,
 }
 
 Result :: struct {

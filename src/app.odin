@@ -7,6 +7,7 @@ import "core:fmt"
 import sdl "vendor:sdl3"
 
 run_app :: proc(config_path: string = "") -> bool {
+	_ = sdl.SetHint(sdl.HINT_RENDER_DRIVER, "opengles2")
 	if !sdl.Init({.VIDEO}) {
 		fmt.eprintln(sdl.GetError())
 		return false
@@ -48,6 +49,7 @@ run_app :: proc(config_path: string = "") -> bool {
 	defer remote.close_library()
 
 	dirty := true
+	last_spinner_ms: u64
 	for ui.running {
 		if remote.poll_library(renderer) {
 			dirty = true
@@ -62,7 +64,14 @@ run_app :: proc(config_path: string = "") -> bool {
 			ui.notice = ""
 			remote.submit_artwork(false)
 
-			res := player.play({url = media_url, start_sec = start_sec, subtitles = ext_subs[:]})
+			res := player.play(
+				{
+					url = media_url,
+					start_sec = start_sec,
+					subtitles = ext_subs[:],
+					renderer = renderer,
+				},
+			)
 			if res.err != "" {
 				fmt.eprintln("playback error:", res.err)
 				ui.notice = res.err
@@ -76,24 +85,38 @@ run_app :: proc(config_path: string = "") -> bool {
 			dirty = true
 		}
 
-		if dirty {
+		now := sdl.GetTicks()
+		hidden := ui.window_hidden(window)
+		spinner_due := ui.spinner_visible && now - last_spinner_ms >= 33
+		if !hidden && (dirty || spinner_due) {
 			if !ui.draw(renderer) {
 				fmt.eprintln(sdl.GetError())
 				return false
 			}
 			remote.submit_artwork()
+			if ui.spinner_visible {last_spinner_ms = sdl.GetTicks()}
 			dirty = false
 		}
 
+		wait_ms: i32 = -1
+		if ui.spinner_visible && !hidden {
+			elapsed := sdl.GetTicks() - last_spinner_ms
+			wait_ms = elapsed >= 33 ? 0 : i32(33 - elapsed)
+		}
+
 		event: sdl.Event
-		if !sdl.WaitEventTimeout(&event, 100) {
+		if !sdl.WaitEventTimeout(&event, wait_ms) {
 			continue
 		}
 		for {
 			#partial switch event.type {
 			case .QUIT:
 				ui.running = false
-			case .WINDOW_EXPOSED, .WINDOW_RESIZED, .WINDOW_PIXEL_SIZE_CHANGED:
+			case .WINDOW_EXPOSED,
+			     .WINDOW_SHOWN,
+			     .WINDOW_RESTORED,
+			     .WINDOW_RESIZED,
+			     .WINDOW_PIXEL_SIZE_CHANGED:
 				dirty = true
 			case .WINDOW_MOUSE_ENTER:
 				_ = sdl.HideCursor()

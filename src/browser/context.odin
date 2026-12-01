@@ -6,6 +6,12 @@ import "core:fmt"
 import sdl "vendor:sdl3"
 import ttf "vendor:sdl3/ttf"
 
+window_hidden :: proc(window: ^sdl.Window) -> bool {
+	if window == nil {return false}
+	flags := sdl.GetWindowFlags(window)
+	return .HIDDEN in flags || .MINIMIZED in flags || .OCCLUDED in flags
+}
+
 enable_vsync :: proc(renderer: ^sdl.Renderer) -> bool {
 	if !sdl.SetRenderVSync(
 		renderer,

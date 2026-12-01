@@ -188,13 +188,16 @@ draw_player :: proc(
 	renderer: ^sdl.Renderer,
 	view: Player_View,
 	draw_background: bool = true,
+	clear_background: bool = true,
 ) -> bool {
 	defer free_all(context.temp_allocator)
 	if !update_text_scale(renderer) {return false}
 	if !sdl.SetRenderDrawBlendMode(renderer, sdl.BLENDMODE_BLEND) {return false}
 	if draw_background {
-		if !sdl.SetRenderDrawColor(renderer, 0, 0, 0, 0) ||
-		   !sdl.RenderClear(renderer) {return false}
+		if clear_background {
+			if !sdl.SetRenderDrawColor(renderer, 0, 0, 0, 0) ||
+			   !sdl.RenderClear(renderer) {return false}
+		}
 		if view.visible && !player_fade(renderer) {return false}
 	}
 	if !subs.draw(&subtitle_overlay, renderer) {return false}
