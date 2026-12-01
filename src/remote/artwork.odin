@@ -9,6 +9,7 @@ import "core:thread"
 import sdl "vendor:sdl3"
 
 ARTWORK_WORKERS :: 4
+MAX_UPLOADS_PER_FRAME :: 2
 
 Artwork_Slot :: struct {
 	worker:  ^thread.Thread,
@@ -158,6 +159,8 @@ submit_artwork :: proc(active: bool = true) {
 poll_artwork :: proc(renderer: ^sdl.Renderer, playing: bool = false) -> bool {
 	if !artwork.started {return false}
 	dirty := false
+	uploads := 0
+	more_ready := false
 	sync.mutex_lock(&artwork.mutex)
 	err := artwork.error
 	sync.mutex_unlock(&artwork.mutex)
@@ -169,17 +172,26 @@ poll_artwork :: proc(renderer: ^sdl.Renderer, playing: bool = false) -> bool {
 		sync.mutex_unlock(&artwork.mutex)
 		if !ready {continue}
 		version, current := ui.catalog.artwork[request.path]
-		if !playing &&
-		   ((wanted && ui.image_wanted(request)) ||
-				   (!request.backdrop && current && version == request.version)) {
+		want_upload :=
+			!playing &&
+			((wanted && ui.image_wanted(request)) ||
+					(!request.backdrop && current && version == request.version))
+		if want_upload && surface != nil && uploads >= MAX_UPLOADS_PER_FRAME {
+			more_ready = true
+			continue
+		}
+		if want_upload {
 			ui.publish_image(renderer, request, surface)
+			if surface != nil {uploads += 1}
 		}
 		if surface != nil {sdl.DestroySurface(surface)}
 		sync.mutex_lock(&artwork.mutex)
 		slot.surface, slot.request, slot.ready = nil, {}, false
+		sync.cond_broadcast(&artwork.changed)
 		sync.mutex_unlock(&artwork.mutex)
 		dirty = true
 	}
+	if more_ready {wake_ui()}
 	return dirty
 }
 
