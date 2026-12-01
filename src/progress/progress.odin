@@ -69,7 +69,12 @@ load :: proc(path: string) -> (store: Store, ok: bool) {
 		for entry in entries {delete(entry.source)}
 		delete(entries)
 	}
-	if json.unmarshal(data, &entries, .JSON) != nil {return {}, false}
+	if unmarshal_err := json.unmarshal(data, &entries, .JSON); unmarshal_err != nil {
+		if e, is_unsupported := unmarshal_err.(json.Unsupported_Type_Error); is_unsupported {
+			delete(e.field)
+		}
+		return {}, false
+	}
 	for entry in entries {record(&store, entry.source, entry.position, played_at = entry.last_played)}
 	store.dirty = false
 	return store, true

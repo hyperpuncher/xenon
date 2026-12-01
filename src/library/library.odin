@@ -1,7 +1,6 @@
 package library
 
 import "../cache"
-import "base:runtime"
 import "core:encoding/xml"
 import "core:strconv"
 import "core:strings"
@@ -40,17 +39,12 @@ less :: proc(a, b: Item) -> bool {
 }
 
 NFO_OPTIONS :: xml.Options {
-	flags = {.Ignore_Unsupported, .Unbox_CDATA, .Decode_SGML_Entities},
+	flags = {.Ignore_Unsupported, .Decode_SGML_Entities},
 }
 
 parse_nfo :: proc(input: string) -> (Item, bool) {
-	doc, err := xml.parse(
-		input,
-		NFO_OPTIONS,
-		error_handler = nil,
-		allocator = runtime.default_allocator(),
-	)
-	defer xml.destroy(doc, runtime.default_allocator())
+	doc, err := xml.parse(input, NFO_OPTIONS, error_handler = nil, allocator = context.allocator)
+	defer xml.destroy(doc)
 	if err != .None {return {}, false}
 	return read_document(doc)
 }
@@ -139,10 +133,12 @@ read_document :: proc(doc: ^xml.Document) -> (item: Item, ok: bool) {
 // Kodi NFO dates can omit the zone. Treat those dates consistently as UTC.
 added_time :: proc(value: string) -> i64 {
 	if value == "" {return 0}
+	buf: [20]u8
 	text := value
 	if len(value) == 19 {
-		text = strings.concatenate({value, "Z"})
-		defer delete(text)
+		copy(buf[:19], value)
+		buf[19] = 'Z'
+		text = string(buf[:])
 	}
 	stamp, consumed := time.iso8601_to_time_utc(text)
 	if consumed == 0 || consumed != len(text) {return 0}
