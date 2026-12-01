@@ -285,12 +285,9 @@ poll_player :: proc() -> bool {
 				session.info,
 			) {if play_error == "" {play_error = "decoder load failed"}; return false}
 		} else {
-			// Native Seek uses milliseconds and retains the last picture itself.
+			// Plain milliseconds work on webOS 3.x (strtoll) and retain the last picture on B9.
 			sync.atomic_store(&status.resetting, 1)
-			body := fmt.caprintf(
-				`{{"position":%d,"retainLastRenderedFrame":true}}`,
-				i64(requested_start * 1000),
-			)
+			body := fmt.caprintf("%d", i64(requested_start * 1000))
 			ok := native_seek(api, body)
 			delete(body)
 			sync.atomic_store(&status.frame_ns, -1)
