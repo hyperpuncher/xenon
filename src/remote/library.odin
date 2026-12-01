@@ -46,6 +46,10 @@ wake_ui :: proc() {
 	_ = sdl.PushEvent(&event)
 }
 
+export_url :: proc() -> string {
+	return library_config.export_url
+}
+
 media_url :: proc(path: string) -> string {
 	return nfs.file_url(library_config.export_url, path)
 }
@@ -65,6 +69,17 @@ read_library_config_bytes :: proc(explicit_path: string) -> ([]u8, bool) {
 			}
 		}
 	}
+	when ODIN_PLATFORM_SUBTARGET == .Android {
+		if ext := sdl.GetAndroidExternalStoragePath(); ext != nil {
+			p, jerr := filepath.join({string(ext), "library.json"}, context.allocator)
+			if jerr == nil {
+				defer delete(p)
+				if data, err := os.read_entire_file(p, context.allocator); err == nil {
+					return data, true
+				}
+			}
+		}
+	}
 	if home := os.get_env("HOME", context.allocator); home != "" {
 		defer delete(home)
 		p, jerr := filepath.join({home, ".config", "xenon", "library.json"}, context.allocator)
@@ -80,6 +95,11 @@ read_library_config_bytes :: proc(explicit_path: string) -> ([]u8, bool) {
 }
 
 start_library :: proc(config_path: string = "") {
+	sync.atomic_store(&library_load.cancelled, false)
+	library_load.ready = false
+	library_load.episodes_ready = false
+	library_load.refresh_ok = false
+	library_load.using_snapshot = false
 	wake_event = sdl.RegisterEvents(1)
 	ui.play_enabled, ui.async_images = true, true
 	data, ok := read_library_config_bytes(config_path)
@@ -311,7 +331,12 @@ poll_library :: proc(renderer: ^sdl.Renderer, playing: bool = false) -> bool {
 		if !artwork.started && len(ui.catalog.items) > 0 && !start_artwork() {
 			ui.notice = "cannot start artwork readers"
 		}
-		fmt.printf("library refresh at_ms=%d ok=%v\n", sdl.GetTicks(), library_load.refresh_ok)
+		fmt.printf(
+			"library refresh at_ms=%d ok=%v err=%q\n",
+			sdl.GetTicks(),
+			library_load.refresh_ok,
+			library_load.error,
+		)
 		dirty = true
 	}
 	if episodes_ready {

@@ -1,0 +1,5 @@
+-keep class org.libsdl.app.** { *; }
+-keep class org.hyperpuncher.xenon.XenonActivity { *; }
+-keep class org.hyperpuncher.xenon.ExoPlayerBridge { *; }
+-keep class org.hyperpuncher.xenon.NfsDataSource { *; }
+-keep class org.hyperpuncher.xenon.NfsDataSource$* { *; }

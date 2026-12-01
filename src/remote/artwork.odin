@@ -31,6 +31,9 @@ Artwork_Load :: struct {
 artwork: Artwork_Load
 
 start_artwork :: proc() -> bool {
+	sync.atomic_store(&artwork.cancelled, false)
+	artwork.wanted_count = 0
+	artwork.pending_count = 0
 	artwork.started = true
 	fmt.printf("artwork start_ms=%d workers=%d\n", sdl.GetTicks(), ARTWORK_WORKERS)
 	for &slot, index in artwork.slots {

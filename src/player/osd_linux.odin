@@ -1,3 +1,4 @@
+#+build linux:default
 package player
 
 import ui "../browser"

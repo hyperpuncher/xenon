@@ -1,3 +1,4 @@
+#+build linux:default
 package browser
 
 import "core:c"

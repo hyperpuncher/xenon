@@ -8,3 +8,7 @@ vendor/clay/linux-arm64/*.a.key
 /library.json
 app/webos/library.json
 /.agents/skills
+app/android/.gradle/
+app/android/build/
+app/android/app/build/
+app/android/local.properties

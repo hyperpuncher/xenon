@@ -3,11 +3,37 @@ package main
 import ui "./browser"
 import "./player"
 import "./remote"
+import "base:runtime"
 import "core:fmt"
+import "core:sync"
 import sdl "vendor:sdl3"
 
+@(private = "file")
+app_backgrounded: bool
+
+@(private = "file")
+app_event_filter :: proc "c" (_: rawptr, event: ^sdl.Event) -> bool {
+	if event == nil {return true}
+	#partial switch event.type {
+	case .TERMINATING:
+		context = runtime.default_context()
+		ui.running = false
+	case .WILL_ENTER_BACKGROUND, .DID_ENTER_BACKGROUND:
+		sync.atomic_store(&app_backgrounded, true)
+	case .WILL_ENTER_FOREGROUND, .DID_ENTER_FOREGROUND:
+		sync.atomic_store(&app_backgrounded, false)
+	}
+	return true
+}
+
 run_app :: proc(config_path: string = "") -> bool {
+	ui.running = true
+	sync.atomic_store(&app_backgrounded, false)
 	_ = sdl.SetHint(sdl.HINT_RENDER_DRIVER, "opengles2")
+	when ODIN_PLATFORM_SUBTARGET == .Android {
+		_ = sdl.SetHint(sdl.HINT_ANDROID_TRAP_BACK_BUTTON, "1")
+		_ = sdl.SetHint(sdl.HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight")
+	}
 	if !sdl.Init({.VIDEO}) {
 		fmt.eprintln(sdl.GetError())
 		return false
@@ -16,14 +42,18 @@ run_app :: proc(config_path: string = "") -> bool {
 
 	window: ^sdl.Window
 	renderer: ^sdl.Renderer
-	if !sdl.CreateWindowAndRenderer(
-		"xenon",
-		1920,
-		1080,
-		{.FULLSCREEN, .RESIZABLE, .HIGH_PIXEL_DENSITY},
-		&window,
-		&renderer,
-	) {
+	window_flags := sdl.WindowFlags{.FULLSCREEN, .RESIZABLE, .HIGH_PIXEL_DENSITY}
+	when ODIN_PLATFORM_SUBTARGET == .Android {
+		sdl.SetEventFilter(app_event_filter, nil)
+		// Must be set after SDL_Init(.VIDEO) and paired with .TRANSPARENT so EGL_EXT_present_opaque
+		// keeps the SDL3 GLES2 surface translucent over ExoPlayer's SurfaceView.
+		_ = sdl.GL_SetAttribute(.RED_SIZE, 8)
+		_ = sdl.GL_SetAttribute(.GREEN_SIZE, 8)
+		_ = sdl.GL_SetAttribute(.BLUE_SIZE, 8)
+		_ = sdl.GL_SetAttribute(.ALPHA_SIZE, 8)
+		window_flags = {.OPENGL, .FULLSCREEN, .TRANSPARENT}
+	}
+	if !sdl.CreateWindowAndRenderer("xenon", 1920, 1080, window_flags, &window, &renderer) {
 		fmt.eprintln(sdl.GetError())
 		return false
 	}
@@ -67,6 +97,7 @@ run_app :: proc(config_path: string = "") -> bool {
 			res := player.play(
 				{
 					url = media_url,
+					export_url = remote.export_url(),
 					start_sec = start_sec,
 					subtitles = ext_subs[:],
 					renderer = renderer,
@@ -86,7 +117,7 @@ run_app :: proc(config_path: string = "") -> bool {
 		}
 
 		now := sdl.GetTicks()
-		hidden := ui.window_hidden(window)
+		hidden := sync.atomic_load(&app_backgrounded) || ui.window_hidden(window)
 		spinner_due := ui.spinner_visible && now - last_spinner_ms >= 33
 		if !hidden && (dirty || spinner_due) {
 			if !ui.draw(renderer) {
@@ -110,13 +141,19 @@ run_app :: proc(config_path: string = "") -> bool {
 		}
 		for {
 			#partial switch event.type {
-			case .QUIT:
+			case .QUIT, .TERMINATING:
 				ui.running = false
+			case .WILL_ENTER_BACKGROUND, .DID_ENTER_BACKGROUND:
+				sync.atomic_store(&app_backgrounded, true)
+			case .WILL_ENTER_FOREGROUND, .DID_ENTER_FOREGROUND:
+				sync.atomic_store(&app_backgrounded, false)
+				dirty = true
 			case .WINDOW_EXPOSED,
 			     .WINDOW_SHOWN,
 			     .WINDOW_RESTORED,
 			     .WINDOW_RESIZED,
-			     .WINDOW_PIXEL_SIZE_CHANGED:
+			     .WINDOW_PIXEL_SIZE_CHANGED,
+			     .RENDER_DEVICE_RESET:
 				dirty = true
 			case .WINDOW_MOUSE_ENTER:
 				_ = sdl.HideCursor()
@@ -124,6 +161,18 @@ run_app :: proc(config_path: string = "") -> bool {
 				_ = sdl.HideCursor()
 				ui.clear_pointer()
 				key := ui.input_key(event.key.raw, event.key.key)
+				when ODIN_PLATFORM_SUBTARGET == .Android {
+					if key == sdl.K_AC_BACK &&
+					   !event.key.repeat &&
+					   !ui.settings_open &&
+					   !ui.detail &&
+					   ui.series_index < 0 &&
+					   ui.focus != .Sort &&
+					   ui.focus != .Settings {
+						ui.running = false
+						break
+					}
+				}
 				ui.handle_key(key, event.key.repeat)
 				dirty = true
 			case .MOUSE_WHEEL:

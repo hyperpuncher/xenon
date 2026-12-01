@@ -30,7 +30,8 @@ build platform="linux" profile="dev":
 		linux) bash scripts/build-linux.sh '' {{quote(profile)}} ;;
 		amd64|arm64) bash scripts/build-linux.sh {{quote(platform)}} {{quote(profile)}} ;;
 		webos) bash scripts/build-webos.sh {{quote(profile)}} ;;
-		*) echo 'expected linux, amd64, arm64, or webos' >&2; exit 2 ;;
+		android) bash scripts/build-android.sh {{quote(profile)}} ;;
+		*) echo 'expected linux, amd64, arm64, webos, or android' >&2; exit 2 ;;
 	esac
 
 bundle: (build "linux" "release")
@@ -49,7 +50,8 @@ install platform profile="dev" device="":
 	case {{quote(platform)}} in
 		odroid) bash scripts/install-odroid.sh {{quote(profile)}} {{quote(device)}} ;;
 		webos) bash scripts/install-webos.sh {{quote(profile)}} {{quote(device)}} ;;
-		*) echo 'expected odroid or webos' >&2; exit 2 ;;
+		android) bash scripts/install-android.sh {{quote(profile)}} {{quote(device)}} ;;
+		*) echo 'expected odroid, webos, or android' >&2; exit 2 ;;
 	esac
 
 # Preview the mounted library. Does not access the TV.
@@ -102,3 +104,24 @@ tv-logs device="tv-ssh":
 	@mkdir -p build
 	@ares-pull -d {{quote(device)}} /tmp/xenon.log build >/dev/null
 	@tail -n 100 build/xenon.log
+
+# Prepare the pinned Android TV toolchain and native libraries.
+setup-android:
+	bash scripts/setup-android.sh
+
+check-android:
+	bash -c 'source scripts/android-env.sh; for t in linux_arm64 linux_arm32; do odin check src -target:"$t" -subtarget:android -minimum-os-version:"$ANDROID_API" -no-entry-point {{vet_flags}} -vet-packages={{project_packages}}; done'
+
+android-run device="":
+	#!/usr/bin/env bash
+	set -euo pipefail
+	adb_args=()
+	if [[ -n {{quote(device)}} ]]; then adb_args=(-s {{quote(device)}}); fi
+	adb "${adb_args[@]}" shell am start -n org.hyperpuncher.xenon/.XenonActivity
+
+android-logs device="":
+	#!/usr/bin/env bash
+	set -euo pipefail
+	adb_args=()
+	if [[ -n {{quote(device)}} ]]; then adb_args=(-s {{quote(device)}}); fi
+	adb "${adb_args[@]}" logcat -d -s xenon SDL ExoPlayerImpl AndroidRuntime | tail -n 120

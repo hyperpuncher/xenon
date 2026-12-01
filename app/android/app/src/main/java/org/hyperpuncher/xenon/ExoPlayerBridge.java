@@ -1,0 +1,589 @@
+package org.hyperpuncher.xenon;
+
+import android.app.Activity;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+import android.view.Display;
+import android.view.SurfaceView;
+import android.view.View;
+import android.view.WindowManager;
+import androidx.annotation.Nullable;
+import androidx.annotation.OptIn;
+import androidx.media3.common.AudioAttributes;
+import androidx.media3.common.C;
+import androidx.media3.common.Format;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.MimeTypes;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
+import androidx.media3.common.TrackGroup;
+import androidx.media3.common.TrackSelectionOverride;
+import androidx.media3.common.TrackSelectionParameters;
+import androidx.media3.common.Tracks;
+import androidx.media3.common.VideoSize;
+import androidx.media3.common.text.CueGroup;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.exoplayer.DefaultLoadControl;
+import androidx.media3.exoplayer.DefaultRenderersFactory;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.ui.AspectRatioFrameLayout;
+import androidx.media3.ui.SubtitleView;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+
+@OptIn(markerClass = UnstableApi.class)
+public final class ExoPlayerBridge {
+	public static final long FLAG_PAUSED = 1L << 0;
+	public static final long FLAG_BUFFERING = 1L << 1;
+	public static final long FLAG_ENDED = 1L << 2;
+	public static final long FLAG_ERROR = 1L << 3;
+
+	private static native void nativeWakeUI();
+
+	private static final class TrackEntry {
+		final TrackGroup group;
+		final int trackIndex;
+
+		TrackEntry(TrackGroup group, int trackIndex) {
+			this.group = group;
+			this.trackIndex = trackIndex;
+		}
+	}
+
+	private final Activity activity;
+	private final AspectRatioFrameLayout aspectFrame;
+	private final SurfaceView videoSurface;
+	private final SubtitleView subtitleView;
+	private final Handler mainHandler = new Handler(Looper.getMainLooper());
+
+	@Nullable private ExoPlayer player;
+	private final List<TrackEntry> audioTracks = new ArrayList<>();
+	private final List<TrackEntry> subtitleTracks = new ArrayList<>();
+
+	private volatile long snapFlags = FLAG_BUFFERING;
+	private volatile long snapPositionMs;
+	private volatile long snapDurationMs;
+	private volatile int snapTracksVersion;
+	private volatile String errorMessage = "";
+	private volatile String tracksDescription = "";
+
+	private int originalDisplayModeId = -1;
+	private float appliedFrameRate = 0f;
+
+	private final Runnable positionPoller = new Runnable() {
+		@Override
+		public void run() {
+			ExoPlayer p = player;
+			if (p == null) {
+				return;
+			}
+			long pos = p.getCurrentPosition();
+			long dur = p.getDuration();
+			if (pos >= 0) {
+				snapPositionMs = pos;
+			}
+			if (dur != C.TIME_UNSET && dur > 0) {
+				snapDurationMs = dur;
+			}
+			mainHandler.postDelayed(this, 200);
+		}
+	};
+
+	public ExoPlayerBridge(
+		Activity activity,
+		AspectRatioFrameLayout aspectFrame,
+		SurfaceView videoSurface,
+		SubtitleView subtitleView
+	) {
+		this.activity = activity;
+		this.aspectFrame = aspectFrame;
+		this.videoSurface = videoSurface;
+		this.subtitleView = subtitleView;
+	}
+
+	public void play(
+		String url,
+		long startMs,
+		String[] subUrls,
+		String[] subTitles,
+		String[] subLangs,
+		String[] prefAudio,
+		String[] prefSubs
+	) {
+		snapPositionMs = Math.max(0L, startMs);
+		snapDurationMs = 0L;
+		snapFlags = FLAG_BUFFERING;
+		snapTracksVersion = 0;
+		errorMessage = "";
+		tracksDescription = "";
+
+		mainHandler.post(() -> startOnMain(url, startMs, subUrls, subTitles, subLangs, prefAudio, prefSubs));
+	}
+
+	public void pause() {
+		mainHandler.post(() -> {
+			if (player != null) {
+				player.pause();
+				setFlag(FLAG_PAUSED, true);
+				safeWake();
+			}
+		});
+	}
+
+	public void resume() {
+		mainHandler.post(() -> {
+			if (player != null) {
+				player.play();
+				setFlag(FLAG_PAUSED, false);
+				safeWake();
+			}
+		});
+	}
+
+	public void togglePause() {
+		mainHandler.post(() -> {
+			if (player == null) {
+				return;
+			}
+			if (player.getPlayWhenReady()) {
+				player.pause();
+				setFlag(FLAG_PAUSED, true);
+			} else {
+				player.play();
+				setFlag(FLAG_PAUSED, false);
+			}
+			safeWake();
+		});
+	}
+
+	public void seekTo(long posMs) {
+		long target = Math.max(0L, posMs);
+		snapPositionMs = target;
+		mainHandler.post(() -> {
+			if (player != null) {
+				player.seekTo(target);
+				safeWake();
+			}
+		});
+	}
+
+	public void selectAudio(int index) {
+		mainHandler.post(() -> {
+			if (player == null || index < 0 || index >= audioTracks.size()) {
+				return;
+			}
+			TrackEntry entry = audioTracks.get(index);
+			TrackSelectionParameters params = player.getTrackSelectionParameters()
+				.buildUpon()
+				.setOverrideForType(new TrackSelectionOverride(entry.group, Collections.singletonList(entry.trackIndex)))
+				.build();
+			player.setTrackSelectionParameters(params);
+		});
+	}
+
+	public void selectSubtitle(int index) {
+		mainHandler.post(() -> {
+			if (player == null) {
+				return;
+			}
+			TrackSelectionParameters.Builder builder = player.getTrackSelectionParameters()
+				.buildUpon()
+				.clearOverridesOfType(C.TRACK_TYPE_TEXT);
+			if (index < 0 || index >= subtitleTracks.size()) {
+				builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true);
+			} else {
+				TrackEntry entry = subtitleTracks.get(index);
+				builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false);
+				builder.setOverrideForType(
+					new TrackSelectionOverride(entry.group, Collections.singletonList(entry.trackIndex))
+				);
+			}
+			player.setTrackSelectionParameters(builder.build());
+		});
+	}
+
+	public void stop() {
+		mainHandler.post(this::stopOnMain);
+	}
+
+	public void release() {
+		mainHandler.post(this::stopOnMain);
+	}
+
+	public void pollState(long[] out) {
+		out[0] = snapFlags;
+		out[1] = snapPositionMs;
+		out[2] = snapDurationMs;
+		out[3] = snapTracksVersion;
+	}
+
+	public String getError() { return errorMessage; }
+	public String getTracksDescription() { return tracksDescription; }
+
+	private void setFlag(long bit, boolean enabled) {
+		if (enabled) {
+			snapFlags |= bit;
+		} else {
+			snapFlags &= ~bit;
+		}
+	}
+
+	private void startOnMain(
+		String url,
+		long startMs,
+		String[] subUrls,
+		String[] subTitles,
+		String[] subLangs,
+		String[] prefAudio,
+		String[] prefSubs
+	) {
+		stopOnMain();
+
+		aspectFrame.setVisibility(View.VISIBLE);
+		subtitleView.setVisibility(View.VISIBLE);
+		subtitleView.setCues(Collections.emptyList());
+		activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+
+		DefaultRenderersFactory renderersFactory = new DefaultRenderersFactory(activity)
+			.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
+			.setEnableDecoderFallback(true);
+
+		DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
+			.setBufferDurationsMs(15000, 60000, 1500, 3000)
+			.build();
+
+		NfsDataSource.Factory dataSourceFactory = new NfsDataSource.Factory(activity);
+		DefaultMediaSourceFactory mediaSourceFactory = new DefaultMediaSourceFactory(dataSourceFactory);
+
+		AudioAttributes audioAttributes = new AudioAttributes.Builder()
+			.setUsage(C.USAGE_MEDIA)
+			.setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+			.build();
+
+		ExoPlayer p = new ExoPlayer.Builder(activity, renderersFactory)
+			.setMediaSourceFactory(mediaSourceFactory)
+			.setLoadControl(loadControl)
+			.setAudioAttributes(audioAttributes, /* handleAudioFocus= */ true)
+			.setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
+			.build();
+
+		TrackSelectionParameters.Builder trackBuilder = p.getTrackSelectionParameters().buildUpon();
+		if (prefAudio != null && prefAudio.length > 0) {
+			trackBuilder.setPreferredAudioLanguages(prefAudio);
+		}
+		if (prefSubs != null && prefSubs.length > 0) {
+			trackBuilder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false);
+			trackBuilder.setPreferredTextLanguages(prefSubs);
+		} else {
+			trackBuilder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true);
+		}
+		p.setTrackSelectionParameters(trackBuilder.build());
+
+		p.setVideoSurfaceView(videoSurface);
+		p.addListener(new Player.Listener() {
+			@Override
+			public void onPlaybackStateChanged(int playbackState) {
+				Log.i("xenon", "exoplayer state=" + playbackState + " dur=" + p.getDuration());
+				setFlag(FLAG_BUFFERING, playbackState == Player.STATE_BUFFERING);
+				if (playbackState == Player.STATE_ENDED) {
+					setFlag(FLAG_ENDED, true);
+				}
+				long dur = p.getDuration();
+				if (dur != C.TIME_UNSET && dur > 0) {
+					snapDurationMs = dur;
+				}
+				safeWake();
+			}
+
+			@Override
+			public void onIsPlayingChanged(boolean isPlaying) {
+				setFlag(FLAG_PAUSED, !p.getPlayWhenReady());
+				safeWake();
+			}
+
+			@Override
+			public void onRenderedFirstFrame() {
+				Log.i("xenon", "exoplayer first frame rendered");
+			}
+
+			@Override
+			public void onVideoSizeChanged(VideoSize videoSize) {
+				Log.i("xenon", "exoplayer videoSize=" + videoSize.width + "x" + videoSize.height);
+				if (videoSize.width > 0 && videoSize.height > 0) {
+					float ratio = ((float) videoSize.width * videoSize.pixelWidthHeightRatio) / (float) videoSize.height;
+					aspectFrame.setAspectRatio(ratio);
+				}
+				updateFrameRateFromTracks(p.getCurrentTracks());
+			}
+
+			@Override
+			public void onTracksChanged(Tracks tracks) {
+				rebuildTracks(tracks);
+				updateFrameRateFromTracks(tracks);
+				safeWake();
+			}
+
+			@Override
+			public void onCues(CueGroup cueGroup) {
+				subtitleView.setCues(cueGroup.cues);
+			}
+
+			@Override
+			public void onPlayerError(PlaybackException error) {
+				Log.e("xenon", "exoplayer error: " + error.getErrorCodeName(), error);
+				String msg = error.getMessage();
+				errorMessage = (msg != null && !msg.isEmpty()) ? msg : error.getErrorCodeName();
+				setFlag(FLAG_BUFFERING, false);
+				setFlag(FLAG_ERROR, true);
+				safeWake();
+			}
+		});
+
+		MediaItem.Builder itemBuilder = new MediaItem.Builder().setUri(Uri.parse(url));
+		if (subUrls != null && subUrls.length > 0) {
+			List<MediaItem.SubtitleConfiguration> subs = new ArrayList<>(subUrls.length);
+			for (int i = 0; i < subUrls.length; i++) {
+				String sUrl = subUrls[i];
+				if (sUrl == null || sUrl.isEmpty()) {
+					continue;
+				}
+				String sTitle = (subTitles != null && i < subTitles.length) ? subTitles[i] : "";
+				String sLang = (subLangs != null && i < subLangs.length) ? subLangs[i] : "";
+				MediaItem.SubtitleConfiguration.Builder sb = new MediaItem.SubtitleConfiguration.Builder(Uri.parse(sUrl))
+					.setMimeType(subtitleMimeType(sUrl));
+				if (sLang != null && !sLang.isEmpty()) {
+					sb.setLanguage(sLang);
+				}
+				if (sTitle != null && !sTitle.isEmpty()) {
+					sb.setLabel(sTitle);
+				}
+				subs.add(sb.build());
+			}
+			itemBuilder.setSubtitleConfigurations(subs);
+		}
+
+		player = p;
+		p.setMediaItem(itemBuilder.build(), Math.max(0L, startMs));
+		p.prepare();
+		p.setPlayWhenReady(true);
+		mainHandler.post(positionPoller);
+		safeWake();
+	}
+
+	private void stopOnMain() {
+		mainHandler.removeCallbacks(positionPoller);
+		if (player != null) {
+			long pos = player.getCurrentPosition();
+			if (pos >= 0) {
+				snapPositionMs = pos;
+			}
+			player.clearVideoSurfaceView(videoSurface);
+			player.release();
+			player = null;
+		}
+		audioTracks.clear();
+		subtitleTracks.clear();
+		subtitleView.setCues(Collections.emptyList());
+		subtitleView.setVisibility(View.GONE);
+		aspectFrame.setVisibility(View.GONE);
+		activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+		restoreDisplayMode();
+		NfsDataSource.flushCache();
+	}
+
+	private void updateFrameRateFromTracks(Tracks tracks) {
+		for (Tracks.Group group : tracks.getGroups()) {
+			if (group.getType() != C.TRACK_TYPE_VIDEO || !group.isSelected()) {
+				continue;
+			}
+			for (int i = 0; i < group.length; i++) {
+				if (!group.isTrackSelected(i)) {
+					continue;
+				}
+				float fps = group.getTrackFormat(i).frameRate;
+				if (fps > 10f && fps <= 240f) {
+					matchDisplayFrameRate(fps);
+					return;
+				}
+			}
+		}
+	}
+
+	private void matchDisplayFrameRate(float fps) {
+		if (Math.abs(fps - appliedFrameRate) < 0.01f) {
+			return;
+		}
+		Display display = getActivityDisplay();
+		if (display == null) {
+			return;
+		}
+		Display.Mode current = display.getMode();
+		if (originalDisplayModeId < 0) {
+			originalDisplayModeId = current.getModeId();
+		}
+		Display.Mode best = null;
+		float bestScore = Float.MAX_VALUE;
+		for (Display.Mode mode : display.getSupportedModes()) {
+			if (mode.getPhysicalWidth() != current.getPhysicalWidth()
+				|| mode.getPhysicalHeight() != current.getPhysicalHeight()) {
+				continue;
+			}
+			float rate = mode.getRefreshRate();
+			float ratio = rate / fps;
+			float nearestMultiple = Math.max(1f, Math.round(ratio));
+			if (nearestMultiple > 5f) {
+				continue;
+			}
+			float diff = Math.abs(rate - fps * nearestMultiple);
+			if (diff <= 0.1f) {
+				float score = diff + (nearestMultiple - 1f) * 0.5f;
+				if (score < bestScore) {
+					bestScore = score;
+					best = mode;
+				}
+			}
+		}
+		if (best != null && best.getModeId() != current.getModeId()) {
+			WindowManager.LayoutParams lp = activity.getWindow().getAttributes();
+			lp.preferredDisplayModeId = best.getModeId();
+			activity.getWindow().setAttributes(lp);
+		}
+		appliedFrameRate = fps;
+	}
+
+	private void restoreDisplayMode() {
+		if (originalDisplayModeId >= 0) {
+			WindowManager.LayoutParams lp = activity.getWindow().getAttributes();
+			lp.preferredDisplayModeId = originalDisplayModeId;
+			activity.getWindow().setAttributes(lp);
+			originalDisplayModeId = -1;
+		}
+		appliedFrameRate = 0f;
+	}
+
+	@Nullable
+	private Display getActivityDisplay() {
+		if (Build.VERSION.SDK_INT >= 30) {
+			return activity.getDisplay();
+		}
+		WindowManager wm = activity.getWindowManager();
+		return wm != null ? wm.getDefaultDisplay() : null;
+	}
+
+	private void rebuildTracks(Tracks tracks) {
+		audioTracks.clear();
+		subtitleTracks.clear();
+		StringBuilder sb = new StringBuilder();
+
+		for (Tracks.Group group : tracks.getGroups()) {
+			int type = group.getType();
+			if (type != C.TRACK_TYPE_AUDIO && type != C.TRACK_TYPE_TEXT) {
+				continue;
+			}
+			TrackGroup mediaGroup = group.getMediaTrackGroup();
+			for (int i = 0; i < group.length; i++) {
+				Format fmt = group.getTrackFormat(i);
+				boolean selected = group.isTrackSelected(i);
+				boolean supported = group.isTrackSupported(i);
+				String label = formatTrackLabel(type, fmt).replace('\t', ' ').replace('\n', ' ');
+				if (type == C.TRACK_TYPE_AUDIO) {
+					int id = audioTracks.size();
+					audioTracks.add(new TrackEntry(mediaGroup, i));
+					sb.append("a\t").append(id).append('\t')
+						.append(selected ? '1' : '0').append('\t')
+						.append(supported ? '1' : '0').append('\t')
+						.append(label).append('\n');
+				} else {
+					int id = subtitleTracks.size();
+					subtitleTracks.add(new TrackEntry(mediaGroup, i));
+					sb.append("s\t").append(id).append('\t')
+						.append(selected ? '1' : '0').append('\t')
+						.append(supported ? '1' : '0').append('\t')
+						.append(label).append('\n');
+				}
+			}
+		}
+
+		tracksDescription = sb.toString();
+		snapTracksVersion++;
+	}
+
+	private static String formatTrackLabel(int type, Format fmt) {
+		String code = (fmt.language == null || fmt.language.isEmpty() || "und".equalsIgnoreCase(fmt.language))
+			? "UND"
+			: fmt.language.toUpperCase(Locale.US);
+		String title = fmt.label != null ? fmt.label.trim() : "";
+		String codec = shortCodecName(fmt.sampleMimeType);
+		if (type == C.TRACK_TYPE_AUDIO) {
+			if (!title.isEmpty()) {
+				return code + " • " + title;
+			}
+			if (fmt.channelCount > 0 && !codec.isEmpty()) {
+				return code + " • " + codec + " " + fmt.channelCount + "ch";
+			}
+			if (!codec.isEmpty()) {
+				return code + " • " + codec;
+			}
+			return code;
+		}
+		if (!title.isEmpty()) {
+			return code + " • " + title;
+		}
+		if (!codec.isEmpty()) {
+			return code + " • " + codec;
+		}
+		return code;
+	}
+
+	private static String shortCodecName(@Nullable String mime) {
+		if (mime == null) {
+			return "";
+		}
+		switch (mime) {
+			case MimeTypes.AUDIO_AAC: return "AAC";
+			case MimeTypes.AUDIO_AC3: return "AC3";
+			case MimeTypes.AUDIO_E_AC3: return "EAC3";
+			case MimeTypes.AUDIO_E_AC3_JOC: return "EAC3 ATMOS";
+			case MimeTypes.AUDIO_TRUEHD: return "TRUEHD";
+			case MimeTypes.AUDIO_DTS: return "DTS";
+			case MimeTypes.AUDIO_DTS_HD: return "DTS-HD";
+			case MimeTypes.AUDIO_DTS_X: return "DTS:X";
+			case MimeTypes.AUDIO_FLAC: return "FLAC";
+			case MimeTypes.AUDIO_OPUS: return "OPUS";
+			case MimeTypes.AUDIO_VORBIS: return "VORBIS";
+			case MimeTypes.AUDIO_MPEG: return "MP3";
+			case MimeTypes.APPLICATION_SUBRIP: return "SRT";
+			case MimeTypes.TEXT_SSA: return "ASS";
+			case MimeTypes.TEXT_VTT: return "VTT";
+			case MimeTypes.APPLICATION_PGS: return "PGS";
+			case MimeTypes.APPLICATION_VOBSUB: return "VOBSUB";
+			default:
+				int slash = mime.lastIndexOf('/');
+				return slash >= 0 ? mime.substring(slash + 1).toUpperCase(Locale.US) : mime.toUpperCase(Locale.US);
+		}
+	}
+
+	private static String subtitleMimeType(String url) {
+		String lower = url.toLowerCase(Locale.US);
+		if (lower.endsWith(".ass") || lower.endsWith(".ssa")) {
+			return MimeTypes.TEXT_SSA;
+		}
+		if (lower.endsWith(".vtt")) {
+			return MimeTypes.TEXT_VTT;
+		}
+		return MimeTypes.APPLICATION_SUBRIP;
+	}
+
+	private static void safeWake() {
+		try {
+			nativeWakeUI();
+		} catch (UnsatisfiedLinkError ignored) {
+		}
+	}
+}

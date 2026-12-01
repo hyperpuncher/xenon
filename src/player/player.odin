@@ -9,11 +9,12 @@ External_Sub :: struct {
 }
 
 Request :: struct {
-	url:       string,
-	title:     string,
-	start_sec: f64,
-	subtitles: []External_Sub,
-	renderer:  ^sdl.Renderer,
+	url:        string,
+	export_url: string,
+	title:      string,
+	start_sec:  f64,
+	subtitles:  []External_Sub,
+	renderer:   ^sdl.Renderer,
 }
 
 Result :: struct {

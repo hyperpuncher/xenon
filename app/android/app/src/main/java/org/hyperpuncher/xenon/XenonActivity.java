@@ -1,0 +1,127 @@
+package org.hyperpuncher.xenon;
+
+import android.content.Context;
+import android.graphics.Color;
+import android.graphics.PixelFormat;
+import android.graphics.Typeface;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.SurfaceView;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.RelativeLayout;
+import androidx.annotation.OptIn;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.ui.AspectRatioFrameLayout;
+import androidx.media3.ui.CaptionStyleCompat;
+import androidx.media3.ui.SubtitleView;
+import org.libsdl.app.SDLActivity;
+import org.libsdl.app.SDLSurface;
+
+public class XenonActivity extends SDLActivity {
+	private ExoPlayerBridge playerBridge;
+
+	@Override
+	protected String[] getLibraries() {
+		return new String[] {
+			"SDL3",
+			"SDL3_ttf",
+			"SDL3_image",
+			"nfs",
+			"main",
+		};
+	}
+
+	@Override
+	protected SDLSurface createSDLSurface(Context context) {
+		SDLSurface surface = super.createSDLSurface(context);
+		surface.setZOrderMediaOverlay(true);
+		surface.getHolder().setFormat(PixelFormat.TRANSLUCENT);
+		return surface;
+	}
+
+	@OptIn(markerClass = UnstableApi.class)
+	@Override
+	protected void onCreate(Bundle savedInstanceState) {
+		super.onCreate(savedInstanceState);
+		if (mLayout == null) {
+			return;
+		}
+		mLayout.setBackgroundColor(Color.BLACK);
+
+		AspectRatioFrameLayout aspectFrame = new AspectRatioFrameLayout(this);
+		aspectFrame.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
+		aspectFrame.setFocusable(false);
+		aspectFrame.setVisibility(View.GONE);
+
+		SurfaceView videoSurface = new SurfaceView(this);
+		videoSurface.setFocusable(false);
+		aspectFrame.addView(
+			videoSurface,
+			new FrameLayout.LayoutParams(
+				ViewGroup.LayoutParams.MATCH_PARENT,
+				ViewGroup.LayoutParams.MATCH_PARENT,
+				Gravity.CENTER
+			)
+		);
+
+		RelativeLayout.LayoutParams videoParams = new RelativeLayout.LayoutParams(
+			RelativeLayout.LayoutParams.MATCH_PARENT,
+			RelativeLayout.LayoutParams.MATCH_PARENT
+		);
+		videoParams.addRule(RelativeLayout.CENTER_IN_PARENT);
+		mLayout.addView(aspectFrame, 0, videoParams);
+
+		SubtitleView subtitleView = new SubtitleView(this);
+		subtitleView.setFocusable(false);
+		subtitleView.setVisibility(View.GONE);
+		subtitleView.setApplyEmbeddedStyles(true);
+		subtitleView.setApplyEmbeddedFontSizes(true);
+		Typeface subTypeface = Typeface.SANS_SERIF;
+		try {
+			subTypeface = Typeface.createFromAsset(getAssets(), "Rubik-Medium.ttf");
+		} catch (RuntimeException ignored) {
+		}
+		subtitleView.setStyle(
+			new CaptionStyleCompat(
+				0xFFFFCC00,
+				Color.TRANSPARENT,
+				Color.TRANSPARENT,
+				CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW,
+				0x66000000,
+				subTypeface
+			)
+		);
+		// Add SubtitleView after mSurface so SDLSurface.draw() (PorterDuff.Mode.CLEAR)
+		// does not erase the subtitles drawn onto the Activity window canvas.
+		RelativeLayout.LayoutParams subParams = new RelativeLayout.LayoutParams(
+			RelativeLayout.LayoutParams.MATCH_PARENT,
+			RelativeLayout.LayoutParams.MATCH_PARENT
+		);
+		mLayout.addView(subtitleView, subParams);
+
+		playerBridge = new ExoPlayerBridge(this, aspectFrame, videoSurface, subtitleView);
+	}
+
+	public ExoPlayerBridge getPlayerBridge() {
+		return playerBridge;
+	}
+
+	@Override
+	protected void onPause() {
+		if (playerBridge != null) {
+			playerBridge.pause();
+		}
+		super.onPause();
+	}
+
+	@Override
+	protected void onDestroy() {
+		if (playerBridge != null) {
+			playerBridge.release();
+			playerBridge = null;
+		}
+		super.onDestroy();
+	}
+}

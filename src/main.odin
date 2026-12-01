@@ -1,3 +1,4 @@
+#+build linux:default
 package main
 
 import "./browser"

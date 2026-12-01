@@ -1,0 +1,490 @@
+#+build linux:android
+package player
+
+import ui "../browser"
+import pref "../preferences"
+import "core:fmt"
+import "core:strconv"
+import "core:strings"
+import "core:sync"
+import "core:sys/android"
+import sdl "vendor:sdl3"
+
+@(private = "file")
+EXO_FLAG_PAUSED :: i64(1 << 0)
+@(private = "file")
+EXO_FLAG_BUFFERING :: i64(1 << 1)
+@(private = "file")
+EXO_FLAG_ENDED :: i64(1 << 2)
+@(private = "file")
+EXO_FLAG_ERROR :: i64(1 << 3)
+
+@(private = "file")
+exo_wake_event: u32
+
+@(export, link_name = "Java_org_hyperpuncher_xenon_ExoPlayerBridge_nativeWakeUI")
+jni_exo_wake_ui :: proc "c" (_: ^android.JNIEnv, _: android.jclass) {
+	id := sync.atomic_load(&exo_wake_event)
+	if id == 0 {return}
+	event: sdl.Event
+	event.type = sdl.EventType(id)
+	_ = sdl.PushEvent(&event)
+}
+
+@(private = "file")
+Exo_Methods :: struct {
+	env:             ^android.JNIEnv,
+	bridge:          android.jobject,
+	cls:             android.jclass,
+	poll_buf:        android.jlongArray,
+	play:            android.jmethodID,
+	pause:           android.jmethodID,
+	resume:          android.jmethodID,
+	toggle_pause:    android.jmethodID,
+	seek_to:         android.jmethodID,
+	stop:            android.jmethodID,
+	select_audio:    android.jmethodID,
+	select_subtitle: android.jmethodID,
+	poll_state:      android.jmethodID,
+	get_error:       android.jmethodID,
+	get_tracks_desc: android.jmethodID,
+}
+
+@(private = "file")
+jni_clear_exception :: proc(env: ^android.JNIEnv) -> bool {
+	if env->ExceptionCheck() == android.JNI_FALSE {return false}
+	env->ExceptionClear()
+	return true
+}
+
+@(private = "file")
+jni_make_string :: proc(env: ^android.JNIEnv, s: string) -> android.jstring {
+	cs := strings.clone_to_cstring(s, context.temp_allocator)
+	return env->NewStringUTF(cs)
+}
+
+@(private = "file")
+jni_make_string_array :: proc(env: ^android.JNIEnv, items: []string) -> android.jobjectArray {
+	str_cls := env->FindClass("java/lang/String")
+	if str_cls == nil {return nil}
+	defer env->DeleteLocalRef(str_cls)
+	arr := env->NewObjectArray(android.jsize(len(items)), str_cls, nil)
+	if arr == nil {return nil}
+	for s, i in items {
+		js := jni_make_string(env, s)
+		env->SetObjectArrayElement(arr, android.jsize(i), js)
+		if js != nil {env->DeleteLocalRef(js)}
+	}
+	return arr
+}
+
+@(private = "file")
+jni_read_string :: proc(env: ^android.JNIEnv, js: android.jstring) -> string {
+	if js == nil {return ""}
+	defer env->DeleteLocalRef(js)
+	raw := env->GetStringUTFChars(js, nil)
+	if raw == nil {return ""}
+	defer env->ReleaseStringUTFChars(js, raw)
+	return strings.clone(string(raw))
+}
+
+@(private = "file")
+exo_acquire :: proc() -> (m: Exo_Methods, ok: bool) {
+	env := cast(^android.JNIEnv)sdl.GetAndroidJNIEnv()
+	act := sdl.GetAndroidActivity()
+	if env == nil || act == nil {return {}, false}
+	defer env->DeleteLocalRef(act)
+
+	act_cls := env->GetObjectClass(act)
+	if act_cls == nil {return {}, false}
+	defer env->DeleteLocalRef(act_cls)
+
+	get_bridge := env->GetMethodID(
+		act_cls,
+		"getPlayerBridge",
+		"()Lorg/hyperpuncher/xenon/ExoPlayerBridge;",
+	)
+	if get_bridge == nil || jni_clear_exception(env) {return {}, false}
+
+	bridge := env->CallObjectMethod(act, get_bridge)
+	if bridge == nil || jni_clear_exception(env) {return {}, false}
+
+	cls := env->GetObjectClass(bridge)
+	if cls == nil {
+		env->DeleteLocalRef(bridge)
+		return {}, false
+	}
+
+	poll_buf := env->NewLongArray(4)
+	if poll_buf == nil || jni_clear_exception(env) {
+		env->DeleteLocalRef(cls)
+		env->DeleteLocalRef(bridge)
+		return {}, false
+	}
+
+	m.env = env
+	m.bridge = bridge
+	m.cls = cls
+	m.poll_buf = poll_buf
+	m.play = env->GetMethodID(
+		cls,
+		"play",
+		"(Ljava/lang/String;J[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;)V",
+	)
+	m.pause = env->GetMethodID(cls, "pause", "()V")
+	m.resume = env->GetMethodID(cls, "resume", "()V")
+	m.toggle_pause = env->GetMethodID(cls, "togglePause", "()V")
+	m.seek_to = env->GetMethodID(cls, "seekTo", "(J)V")
+	m.stop = env->GetMethodID(cls, "stop", "()V")
+	m.select_audio = env->GetMethodID(cls, "selectAudio", "(I)V")
+	m.select_subtitle = env->GetMethodID(cls, "selectSubtitle", "(I)V")
+	m.poll_state = env->GetMethodID(cls, "pollState", "([J)V")
+	m.get_error = env->GetMethodID(cls, "getError", "()Ljava/lang/String;")
+	m.get_tracks_desc = env->GetMethodID(cls, "getTracksDescription", "()Ljava/lang/String;")
+
+	if m.play == nil ||
+	   m.pause == nil ||
+	   m.resume == nil ||
+	   m.toggle_pause == nil ||
+	   m.seek_to == nil ||
+	   m.stop == nil ||
+	   m.select_audio == nil ||
+	   m.select_subtitle == nil ||
+	   m.poll_state == nil ||
+	   m.get_error == nil ||
+	   m.get_tracks_desc == nil ||
+	   jni_clear_exception(env) {
+		env->DeleteLocalRef(poll_buf)
+		env->DeleteLocalRef(cls)
+		env->DeleteLocalRef(bridge)
+		return {}, false
+	}
+	return m, true
+}
+
+@(private = "file")
+exo_release :: proc(m: ^Exo_Methods) {
+	if m.env == nil {return}
+	if m.poll_buf != nil {m.env->DeleteLocalRef(m.poll_buf); m.poll_buf = nil}
+	if m.cls != nil {m.env->DeleteLocalRef(m.cls); m.cls = nil}
+	if m.bridge != nil {m.env->DeleteLocalRef(m.bridge); m.bridge = nil}
+}
+
+@(private = "file")
+pref_lang_codes :: proc(order: pref.Priority) -> []string {
+	out := make([dynamic]string, 0, len(order), context.temp_allocator)
+	for lang in order {
+		if lang == .None {continue}
+		info := pref.LANGUAGES[lang]
+		if info.code != "" {append(&out, info.code)}
+		if info.short != "" {append(&out, info.short)}
+		if info.legacy != "" {append(&out, info.legacy)}
+	}
+	return out[:]
+}
+
+@(private = "file")
+sync_tracks :: proc(m: ^Exo_Methods) {
+	desc := jni_read_string(m.env, m.env->CallObjectMethod(m.bridge, m.get_tracks_desc))
+	defer delete(desc)
+	_ = jni_clear_exception(m.env)
+
+	ui.clear_track_menu(&ui.audio_menu)
+	ui.clear_track_menu(&ui.subtitle_menu)
+
+	it := desc
+	for line in strings.split_lines_iterator(&it) {
+		if line == "" {continue}
+		parts := strings.split(line, "	", context.temp_allocator)
+		if len(parts) < 5 {continue}
+		kind := parts[0]
+		id, ok_id := strconv.parse_int(parts[1])
+		if !ok_id {continue}
+		selected := parts[2] == "1"
+		supported := parts[3] == "1"
+		label := strings.clone(parts[4])
+
+		if kind == "a" {
+			append(
+				&ui.audio_menu.options,
+				ui.Track_Option{stream = i32(id), label = label, supported = supported},
+			)
+			if selected {ui.audio_menu.selected = i32(id)}
+		} else if kind == "s" {
+			append(
+				&ui.subtitle_menu.options,
+				ui.Track_Option{stream = i32(id), label = label, supported = supported},
+			)
+			if selected {ui.subtitle_menu.selected = i32(id)}
+		} else {
+			delete(label)
+		}
+	}
+}
+
+play_platform :: proc(req: Request) -> Result {
+	if sync.atomic_load(&exo_wake_event) == 0 {
+		sync.atomic_store(&exo_wake_event, sdl.RegisterEvents(1))
+	}
+	nfs_jni_set_export(req.export_url)
+	m, ok := exo_acquire()
+	if !ok {
+		return {err = "cannot connect to ExoPlayer"}
+	}
+	defer exo_release(&m)
+
+	defer {
+		m.env->CallVoidMethod(m.bridge, m.stop)
+		_ = jni_clear_exception(m.env)
+		ui.clear_track_menu(&ui.audio_menu)
+		ui.clear_track_menu(&ui.subtitle_menu)
+	}
+
+	sub_urls := make([]string, len(req.subtitles), context.temp_allocator)
+	sub_titles := make([]string, len(req.subtitles), context.temp_allocator)
+	sub_langs := make([]string, len(req.subtitles), context.temp_allocator)
+	for sub, i in req.subtitles {
+		sub_urls[i] = sub.url
+		sub_titles[i] = sub.title
+		sub_langs[i] = sub.lang
+	}
+
+	jurl := jni_make_string(m.env, req.url)
+	jsub_urls := jni_make_string_array(m.env, sub_urls)
+	jsub_titles := jni_make_string_array(m.env, sub_titles)
+	jsub_langs := jni_make_string_array(m.env, sub_langs)
+	jpref_audio := jni_make_string_array(m.env, pref_lang_codes(ui.preferences.audio))
+	jpref_subs := jni_make_string_array(m.env, pref_lang_codes(ui.preferences.subtitles))
+	defer {
+		if jurl != nil {m.env->DeleteLocalRef(jurl)}
+		if jsub_urls != nil {m.env->DeleteLocalRef(jsub_urls)}
+		if jsub_titles != nil {m.env->DeleteLocalRef(jsub_titles)}
+		if jsub_langs != nil {m.env->DeleteLocalRef(jsub_langs)}
+		if jpref_audio != nil {m.env->DeleteLocalRef(jpref_audio)}
+		if jpref_subs != nil {m.env->DeleteLocalRef(jpref_subs)}
+	}
+
+	start_ms := android.jlong(max(f64(0), req.start_sec) * 1000.0)
+	args := [7]android.jvalue {
+		{l = jurl},
+		{j = start_ms},
+		{l = jsub_urls},
+		{l = jsub_titles},
+		{l = jsub_langs},
+		{l = jpref_audio},
+		{l = jpref_subs},
+	}
+	m.env->CallVoidMethodA(m.bridge, m.play, raw_data(args[:]))
+	if jni_clear_exception(m.env) {
+		return {err = "ExoPlayer failed to start"}
+	}
+
+	controls: ui.Player_Controls
+	ui.player_show_controls(&controls, sdl.GetTicks())
+
+	snap: [4]android.jlong
+	poll_arg := [1]android.jvalue{{l = m.poll_buf}}
+
+	last_tracks_ver: i64 = -1
+	last_position: f64 = max(0, req.start_sec)
+	last_duration: f64 = 0
+	last_sec_drawn: i64 = -1
+	last_visible := true
+	last_paused := false
+	last_buffering := true
+	last_spinner_ms: u64
+	backgrounded := false
+	finished := false
+	play_err := ""
+
+	active := true
+	for active && ui.running {
+		now := sdl.GetTicks()
+
+		if target, due := ui.player_take_due_seek(&controls, now); due {
+			seek_arg := [1]android.jvalue{{j = android.jlong(target * 1000.0)}}
+			m.env->CallVoidMethodA(m.bridge, m.seek_to, raw_data(seek_arg[:]))
+			_ = jni_clear_exception(m.env)
+			controls.dirty = true
+		}
+
+		if req_id, has_req := ui.take_track_request(&ui.audio_menu); has_req {
+			arg := [1]android.jvalue{{i = android.jint(req_id)}}
+			m.env->CallVoidMethodA(m.bridge, m.select_audio, raw_data(arg[:]))
+			_ = jni_clear_exception(m.env)
+			ui.audio_menu.selected = req_id
+			controls.dirty = true
+		}
+		if req_id, has_req := ui.take_track_request(&ui.subtitle_menu); has_req {
+			arg := [1]android.jvalue{{i = android.jint(req_id)}}
+			m.env->CallVoidMethodA(m.bridge, m.select_subtitle, raw_data(arg[:]))
+			_ = jni_clear_exception(m.env)
+			ui.subtitle_menu.selected = req_id
+			controls.dirty = true
+		}
+
+		m.env->CallVoidMethodA(m.bridge, m.poll_state, raw_data(poll_arg[:]))
+		if !jni_clear_exception(m.env) {
+			m.env->GetLongArrayRegion(m.poll_buf, 0, 4, raw_data(snap[:]))
+		}
+		flags := i64(snap[0])
+		paused := (flags & EXO_FLAG_PAUSED) != 0
+		buffering := (flags & EXO_FLAG_BUFFERING) != 0
+		ended := (flags & EXO_FLAG_ENDED) != 0
+		has_err := (flags & EXO_FLAG_ERROR) != 0
+		if snap[1] >= 0 {last_position = f64(snap[1]) / 1000.0}
+		if snap[2] > 0 {last_duration = f64(snap[2]) / 1000.0}
+		tracks_ver := i64(snap[3])
+
+		if tracks_ver != last_tracks_ver {
+			last_tracks_ver = tracks_ver
+			sync_tracks(&m)
+			controls.dirty = true
+		}
+
+		if has_err {
+			err_str := jni_read_string(m.env, m.env->CallObjectMethod(m.bridge, m.get_error))
+			_ = jni_clear_exception(m.env)
+			fmt.eprintln("exoplayer error:", err_str)
+			delete(err_str)
+			play_err = "playback failed"
+			active = false
+			break
+		}
+		if ended {
+			finished = true
+			active = false
+			break
+		}
+
+		visible := ui.player_controls_visible(controls, paused, buffering, now)
+		shown_pos := ui.player_shown_position(controls, last_position)
+		sec := i64(shown_pos)
+		if visible != last_visible ||
+		   paused != last_paused ||
+		   buffering != last_buffering ||
+		   (visible && sec != last_sec_drawn) {
+			controls.dirty = true
+		}
+
+		spinner_due := buffering && now - last_spinner_ms >= 33
+		if !backgrounded && (controls.dirty || spinner_due) {
+			view := ui.Player_View {
+				position = shown_pos,
+				duration = last_duration,
+				paused   = paused,
+				loading  = buffering,
+				visible  = visible,
+			}
+			if !ui.draw_player(req.renderer, view) {
+				fmt.eprintln("draw_player:", sdl.GetError())
+			}
+			last_visible = visible
+			last_paused = paused
+			last_buffering = buffering
+			last_sec_drawn = sec
+			if buffering {last_spinner_ms = sdl.GetTicks()}
+			controls.dirty = false
+		}
+
+		wait_ms: i32 = -1
+		if !backgrounded {
+			if buffering {
+				elapsed := sdl.GetTicks() - last_spinner_ms
+				wait_ms = elapsed >= 33 ? 0 : i32(33 - elapsed)
+			} else if controls.seek_pending {
+				elapsed := sdl.GetTicks() - controls.seek_at
+				rem :=
+					elapsed >= ui.PLAYER_SEEK_SETTLE_MS ? 0 : i32(ui.PLAYER_SEEK_SETTLE_MS - elapsed)
+				wait_ms = wait_ms < 0 ? rem : min(wait_ms, rem)
+			} else if visible {
+				wait_ms = 250
+				if now < controls.until {
+					rem := i32(controls.until - now)
+					wait_ms = min(wait_ms, rem)
+				}
+			}
+		}
+
+		event: sdl.Event
+		if !sdl.WaitEventTimeout(&event, wait_ms) {continue}
+		for {
+			#partial switch event.type {
+			case .QUIT, .TERMINATING:
+				ui.running = false
+				active = false
+			case .WILL_ENTER_BACKGROUND, .DID_ENTER_BACKGROUND:
+				backgrounded = true
+				m.env->CallVoidMethod(m.bridge, m.pause)
+				_ = jni_clear_exception(m.env)
+			case .WILL_ENTER_FOREGROUND, .DID_ENTER_FOREGROUND:
+				backgrounded = false
+				controls.dirty = true
+			case .WINDOW_EXPOSED,
+			     .WINDOW_SHOWN,
+			     .WINDOW_RESTORED,
+			     .WINDOW_RESIZED,
+			     .WINDOW_PIXEL_SIZE_CHANGED,
+			     .RENDER_DEVICE_RESET:
+				controls.dirty = true
+			case .KEY_DOWN:
+				key := ui.input_key(event.key.raw, event.key.key)
+				action := ui.player_key(
+					&controls,
+					key,
+					event.key.repeat,
+					last_position,
+					last_duration,
+					sdl.GetTicks(),
+				)
+				switch action {
+				case .None:
+				case .Toggle_Pause:
+					m.env->CallVoidMethod(m.bridge, m.toggle_pause)
+					_ = jni_clear_exception(m.env)
+				case .Play:
+					m.env->CallVoidMethod(m.bridge, m.resume)
+					_ = jni_clear_exception(m.env)
+				case .Pause:
+					m.env->CallVoidMethod(m.bridge, m.pause)
+					_ = jni_clear_exception(m.env)
+				case .Back, .Stop:
+					active = false
+				}
+				controls.dirty = true
+			case .MOUSE_MOTION, .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP:
+				if x, y, down, click, ok_ptr := ui.pointer_event(&event); ok_ptr {
+					toggle, target := ui.player_pointer(
+						req.renderer,
+						x,
+						y,
+						down,
+						last_duration,
+						click,
+					)
+					if click {
+						ui.player_show_controls(&controls, sdl.GetTicks())
+						if toggle {
+							m.env->CallVoidMethod(m.bridge, m.toggle_pause)
+							_ = jni_clear_exception(m.env)
+						} else if target >= 0 {
+							ui.player_queue_seek_to(&controls, target, sdl.GetTicks())
+						}
+					}
+					controls.dirty = true
+				}
+			}
+			if !active || !sdl.PollEvent(&event) {break}
+		}
+	}
+
+	if !finished && last_duration > 0 && last_position >= last_duration * 0.95 {
+		finished = true
+	}
+	return Result {
+		position = last_position,
+		duration = last_duration,
+		finished = finished,
+		err = play_err,
+	}
+}

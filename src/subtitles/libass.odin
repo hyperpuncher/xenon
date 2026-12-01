@@ -1,3 +1,4 @@
+#+build linux:default
 package subtitles
 
 import "core:c"
