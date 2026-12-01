@@ -2,27 +2,31 @@ package browser
 
 import clay "../../vendor/clay"
 import "core:c"
+import "core:hash"
 import "core:math"
-import "core:strings"
 import sdl "vendor:sdl3"
 import ttf "vendor:sdl3/ttf"
 
-Text_Slot :: struct {
-	text:   ^ttf.Text,
-	source: string, // owned; Clay and frame strings are borrowed.
-	font:   ^ttf.Font,
-	width:  c.int,
+TEXT_CACHE_LIMIT :: 256
+
+Text_Cache_Key :: struct {
+	font: ^ttf.Font,
+	hash: u64,
 }
-text_slots: [dynamic]Text_Slot
-text_used: int
+Text_Cache_Entry :: struct {
+	text: ^ttf.Text,
+	used: u64,
+}
+text_cache: map[Text_Cache_Key]Text_Cache_Entry
+text_cache_tick: u64
 font_scale: f32 = 1
 text_presentation: sdl.FRect
 plot_source, plot_display: string // owned, replaced with the selected plot or scale.
 
 clear_texts :: proc() {
-	for slot in text_slots {ttf.DestroyText(slot.text); delete(slot.source)}
-	delete(text_slots); text_slots = nil
-	text_used = 0
+	for _, entry in text_cache {ttf.DestroyText(entry.text)}
+	delete(text_cache); text_cache = nil
+	text_cache_tick = 0
 	delete(plot_source); plot_source = ""
 	delete(plot_display); plot_display = ""
 }
@@ -41,29 +45,30 @@ update_text_scale :: proc(renderer: ^sdl.Renderer) -> bool {
 	return true
 }
 
-retained_text :: proc(font: ^ttf.Font, source: string, width: c.int) -> ^ttf.Text {
-	index := text_used
-	text_used += 1
-	if index == len(text_slots) {append(&text_slots, Text_Slot{})}
-	slot := &text_slots[index]
-	if slot.text != nil && slot.font == font && slot.source == source && slot.width == width {
-		return slot.text
+// Reuse shaped text by content so scrolling and focus shifts keep cached glyphs.
+retained_text :: proc(font: ^ttf.Font, display: string) -> ^ttf.Text {
+	key := Text_Cache_Key{font, hash.fnv64a(transmute([]u8)display)}
+	if entry, found := &text_cache[key]; found {
+		if string(cstring(entry.text.text)) != display &&
+		   !ttf.SetTextString(entry.text, raw_data(display), c.size_t(len(display))) {return nil}
+		text_cache_tick += 1
+		entry.used = text_cache_tick
+		return entry.text
 	}
-	display, owned := fit_text(font, source, width)
-	defer if owned {delete(display)}
-	if slot.text == nil {
-		slot.text = ttf.CreateText(text_engine, font, raw_data(display), c.size_t(len(display)))
-		if slot.text == nil {return nil}
-	} else if (slot.font != font && !ttf.SetTextFont(slot.text, font)) ||
-	   !ttf.SetTextString(slot.text, raw_data(display), c.size_t(len(display))) {return nil}
-	delete(slot.source)
-	slot.source, slot.font, slot.width = strings.clone(source), font, width
-	return slot.text
-}
-
-finish_texts :: proc() {
-	for slot in text_slots[text_used:] {ttf.DestroyText(slot.text); delete(slot.source)}
-	resize(&text_slots, text_used)
+	if len(text_cache) >= TEXT_CACHE_LIMIT {
+		oldest: Text_Cache_Key
+		stamp := max(u64)
+		for id, entry in text_cache {
+			if entry.used < stamp {oldest, stamp = id, entry.used}
+		}
+		ttf.DestroyText(text_cache[oldest].text)
+		delete_key(&text_cache, oldest)
+	}
+	value := ttf.CreateText(text_engine, font, raw_data(display), c.size_t(len(display)))
+	if value == nil {return nil}
+	text_cache_tick += 1
+	text_cache[key] = {value, text_cache_tick}
+	return value
 }
 
 presentation_pixels :: proc(rect: sdl.FRect) -> sdl.FRect {

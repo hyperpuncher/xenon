@@ -1,7 +1,6 @@
 package browser
 
 import clay "../../vendor/clay"
-import "core:c"
 import "core:math"
 import "core:strings"
 import sdl "vendor:sdl3"
@@ -166,7 +165,12 @@ gpu_osd_build :: proc(state: ^GPU_OSD_State, renderer: ^sdl.Renderer, view: Play
 			data := cmd.renderData.text
 			font := fonts[data.fontId]
 			raw := string(data.stringContents.chars[:data.stringContents.length])
-			display, owned := fit_text(font, raw, c.int(clips[len(clips) - 1] - i32(b.x)))
+			display, owned := fit_clipped_text(
+				font,
+				raw,
+				b.width,
+				clips[len(clips) - 1] - i32(b.x),
+			)
 			defer if owned {delete(display)}
 			if display == "" {continue}
 			item.asset = gpu_osd_asset(state, font, display)

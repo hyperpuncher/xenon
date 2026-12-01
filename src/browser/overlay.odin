@@ -12,8 +12,8 @@ Overlay_State :: struct {
 	renderer:        ^sdl.Renderer,
 	damage:          [OVERLAY_BANDS]sdl.Rect,
 	saved_engine:    ^ttf.TextEngine,
-	saved_slots:     [dynamic]Text_Slot,
-	saved_used:      int,
+	saved_texts:     map[Text_Cache_Key]Text_Cache_Entry,
+	saved_text_tick: u64,
 	saved_pres:      sdl.FRect,
 	saved_images:    [dynamic]Cached_Image,
 	saved_icons:     [Icon]^sdl.Texture,
@@ -35,8 +35,8 @@ overlay_begin :: proc(w, h: i32) -> (ov: Overlay_State, ok: bool) {
 	_ = sdl.SetRenderLogicalPresentation(ov.renderer, 1920, 1080, .LETTERBOX)
 
 	ov.saved_engine = text_engine
-	ov.saved_slots = text_slots
-	ov.saved_used = text_used
+	ov.saved_texts = text_cache
+	ov.saved_text_tick = text_cache_tick
 	ov.saved_pres = text_presentation
 	ov.saved_images = images
 	ov.saved_icons = icon_textures
@@ -52,8 +52,8 @@ overlay_begin :: proc(w, h: i32) -> (ov: Overlay_State, ok: bool) {
 		sdl.DestroySurface(ov.surface)
 		return {}, false
 	}
-	text_slots = nil
-	text_used = 0
+	text_cache = nil
+	text_cache_tick = 0
 	font_scale = 0
 	text_presentation = {}
 	images = nil
@@ -136,8 +136,8 @@ overlay_end :: proc(ov: ^Overlay_State) {
 	if text_engine != nil {ttf.DestroyRendererTextEngine(text_engine)}
 
 	text_engine = ov.saved_engine
-	text_slots = ov.saved_slots
-	text_used = ov.saved_used
+	text_cache = ov.saved_texts
+	text_cache_tick = ov.saved_text_tick
 	font_scale = 0
 	text_presentation = ov.saved_pres
 	images = ov.saved_images

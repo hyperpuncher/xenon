@@ -542,8 +542,6 @@ render_commands :: proc(
 	input: clay.ClayArray(clay.RenderCommand),
 ) -> bool {
 	if layout_failed {return false}
-	text_used = 0
-	defer finish_texts()
 	commands := input
 	clips: [dynamic]sdl.Rect
 	defer delete(clips)
@@ -605,11 +603,11 @@ render_commands :: proc(
 			data := cmd.renderData.text
 			font := fonts[data.fontId]
 			clip := clips[len(clips) - 1]
-			text := retained_text(
-				font,
-				string(data.stringContents.chars[:data.stringContents.length]),
-				max(0, clip.x + clip.w - i32(rect.x)),
-			)
+			raw := string(data.stringContents.chars[:data.stringContents.length])
+			display, owned := fit_clipped_text(font, raw, rect.w, clip.x + clip.w - i32(rect.x))
+			defer if owned {delete(display)}
+			if display == "" {continue}
+			text := retained_text(font, display)
 			if text == nil {return false}
 			color := data.textColor
 			ok :=
@@ -690,6 +688,21 @@ make_plot_excerpt :: proc(text: string) -> string {
 	if !ttf.GetTextSubStringForLine(value, 2, &line) {return ""}
 	ending, _ := fit_text(fonts[1], text[line.offset:line.offset + line.length], 860, true)
 	return strings.concatenate({text[:line.offset], ending})
+}
+
+fit_clipped_text :: proc(
+	font: ^ttf.Font,
+	raw: string,
+	measured_w: f32,
+	available: i32,
+) -> (
+	string,
+	bool,
+) {
+	width := max(0, available)
+	if width <= 0 {return "", false}
+	if measured_w <= f32(width) {return raw, false}
+	return fit_text(font, raw, c.int(width))
 }
 
 // Fit UTF-8 text with SDL_ttf measurements.
