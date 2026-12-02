@@ -10,7 +10,7 @@ dev)
 release)
 	odin_flags=(-o:speed)
 	gradle_task=assembleRelease
-	apk_rel=outputs/apk/release/app-release-unsigned.apk
+	apk_rel=outputs/apk/release/app-release.apk
 	;;
 *)
 	echo 'expected dev or release' >&2

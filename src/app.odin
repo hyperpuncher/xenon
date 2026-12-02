@@ -47,6 +47,9 @@ run_app :: proc(config_path: string = "") -> bool {
 		sdl.SetEventFilter(app_event_filter, nil)
 		// Must be set after SDL_Init(.VIDEO) and paired with .TRANSPARENT so EGL_EXT_present_opaque
 		// keeps the SDL3 GLES2 surface translucent over ExoPlayer's SurfaceView.
+		_ = sdl.GL_SetAttribute(.CONTEXT_PROFILE_MASK, i32(sdl.GL_CONTEXT_PROFILE_ES))
+		_ = sdl.GL_SetAttribute(.CONTEXT_MAJOR_VERSION, 2)
+		_ = sdl.GL_SetAttribute(.CONTEXT_MINOR_VERSION, 0)
 		_ = sdl.GL_SetAttribute(.RED_SIZE, 8)
 		_ = sdl.GL_SetAttribute(.GREEN_SIZE, 8)
 		_ = sdl.GL_SetAttribute(.BLUE_SIZE, 8)

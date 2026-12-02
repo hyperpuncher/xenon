@@ -6,6 +6,7 @@ import android.graphics.PixelFormat;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
@@ -106,6 +107,15 @@ public class XenonActivity extends SDLActivity {
 
 	public ExoPlayerBridge getPlayerBridge() {
 		return playerBridge;
+	}
+
+	@Override
+	public boolean dispatchKeyEvent(KeyEvent event) {
+		// SDLActivity passes through volume up/down, but not mute.
+		if (event.getKeyCode() == KeyEvent.KEYCODE_VOLUME_MUTE) {
+			return false;
+		}
+		return super.dispatchKeyEvent(event);
 	}
 
 	@Override
