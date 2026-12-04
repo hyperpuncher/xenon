@@ -422,27 +422,27 @@ evdev_to_sdl :: proc(code: u16) -> sdl.Keycode {
 	return 0
 }
 
+KMS_MODESET_HOLD_MS :: u64(4500)
+
 @(private)
-display_native_size :: proc() -> (w, h: i32) {
+display_native_size :: proc() -> (w, h: i32, refresh_hz: f32) {
 	if mode := sdl.GetDesktopDisplayMode(sdl.GetPrimaryDisplay());
 	   mode != nil && mode.w > 0 && mode.h > 0 {
 		d := mode.pixel_density > 0 ? mode.pixel_density : 1
-		return i32(math.round(f32(mode.w) * d)), i32(math.round(f32(mode.h) * d))
+		hz := mode.refresh_rate > 0 ? mode.refresh_rate : 60
+		return i32(math.round(f32(mode.w) * d)), i32(math.round(f32(mode.h) * d)), hz
 	}
-	return 1920, 1080
+	return 1920, 1080, 60
 }
 
 @(private)
-pick_drm_rate :: proc(fps: f64) -> string {
-	if fps <= 0 {return "23.98"}
-	if fps < 23.99 {return "23.98"}
-	if fps < 24.5 {return "24"}
-	if fps < 27.5 {return "25"}
-	if fps < 29.99 {return "29.97"}
-	if fps < 40.0 {return "30"}
-	if fps < 55.0 {return "50"}
-	if fps < 59.97 {return "59.94"}
-	return "60"
+pick_drm_rate :: proc(fps: f64) -> (label: string, hz: f64) {
+	if fps < 23.99 {return "23.98", 23.976}
+	if fps < 24.5 {return "24", 24}
+	if fps < 27.5 {return "25", 25}
+	if fps < 40.0 {return "60", 60}
+	if fps < 55.0 {return "50", 50}
+	return "60", 60
 }
 
 @(private)
@@ -494,16 +494,19 @@ play_platform :: proc(req: Request) -> Result {
 	url_cstr := strings.clone_to_cstring(req.url)
 	defer delete(url_cstr)
 
-	disp_w, disp_h := display_native_size()
+	disp_w, disp_h, disp_hz := display_native_size()
 	drm_mode_str: string
 	defer delete(drm_mode_str)
 	drm_mode: cstring = "preferred"
 	is_pq := false
+	mode_switched := false
 	if kms {
 		_ = posix.setenv("MPV_NO_DOVI_EL", "1", true)
 		fps: f64
 		fps, is_pq = probe_video(url_cstr)
-		drm_mode_str = fmt.aprintf("%dx%d@%s", disp_w, disp_h, pick_drm_rate(fps))
+		rate_label, target_hz := pick_drm_rate(fps)
+		mode_switched = is_pq || math.abs(target_hz - f64(disp_hz)) > 0.5
+		drm_mode_str = fmt.aprintf("%dx%d@%s", disp_w, disp_h, rate_label)
 		drm_mode = strings.clone_to_cstring(drm_mode_str)
 		run_chvt("7")
 		time.sleep(60 * time.Millisecond)
@@ -597,6 +600,10 @@ play_platform :: proc(req: Request) -> Result {
 		_ = mpv_set_option_string(mpv, "gpu-hwdec-interop", "drmprime-overlay")
 		_ = mpv_set_option_string(mpv, "drm-device", AMLOGIC_VPU_CARD)
 		_ = mpv_set_option_string(mpv, "drm-mode", drm_mode)
+		_ = mpv_set_option_string(mpv, "force-window", "immediate")
+		if mode_switched {
+			_ = mpv_set_option_string(mpv, "pause", "yes")
+		}
 		_ = mpv_set_option_string(mpv, "ao", "alsa")
 		_ = mpv_set_option_string(mpv, "audio-device", AMLOGIC_HDMI_AUDIO)
 		_ = mpv_set_option_string(mpv, "audio-spdif", "ac3,eac3,dts,dts-hd,truehd")
@@ -622,6 +629,7 @@ play_platform :: proc(req: Request) -> Result {
 		res.err = strings.clone(string(mpv_error_string(err)))
 		return res
 	}
+	sync_hold_until := (kms && mode_switched) ? sdl.GetTicks() + KMS_MODESET_HOLD_MS : 0
 	_ = mpv_request_log_messages(mpv, "warn")
 
 	if err := mpv_stream_cb_add_ro(mpv, "nfs", nil, nfs_cb_open); err < 0 {
@@ -660,7 +668,7 @@ play_platform :: proc(req: Request) -> Result {
 	last_osd_sec: i64 = -1
 	last_spinner_ms: u64 = 0
 	published: [ui.OVERLAY_BANDS + 1]bool
-	started, paused := false, false
+	started, paused := false, kms && mode_switched
 
 	for {
 		free_all(context.temp_allocator)
@@ -680,27 +688,56 @@ play_platform :: proc(req: Request) -> Result {
 					res.duration,
 					now,
 				)
+				if sync_hold_until != 0 &&
+				   (action == .Toggle_Pause || action == .Play || action == .Pause) {
+					sync_hold_until = 0
+				}
 				apply_player_action(mpv, &controls, action, paused, now)
 			}
 			apply_track_requests(mpv, &controls)
 		}
 
 		ev := mpv_wait_event(mpv, kms ? 0.02 : 0.05)
-		if ev != nil && handle_mpv_event(mpv, ev, req, &res, &controls, &started, &paused, kms) {
+		if ev != nil &&
+		   handle_mpv_event(
+			   mpv,
+			   ev,
+			   req,
+			   &res,
+			   &controls,
+			   &started,
+			   &paused,
+			   kms,
+			   sync_hold_until != 0,
+		   ) {
 			return res
 		}
 		for {
 			next := mpv_wait_event(mpv, 0)
 			if next == nil || next.event_id == .NONE {break}
-			if handle_mpv_event(mpv, next, req, &res, &controls, &started, &paused, kms) {
+			if handle_mpv_event(
+				mpv,
+				next,
+				req,
+				&res,
+				&controls,
+				&started,
+				&paused,
+				kms,
+				sync_hold_until != 0,
+			) {
 				return res
 			}
 		}
 
 		if !kms {continue}
 		now = sdl.GetTicks()
+		if sync_hold_until != 0 && started && now >= sync_hold_until {
+			sync_hold_until = 0
+			_ = mpv_set_property_string(mpv, "pause", "no")
+		}
 		if ov_ok {
-			buffering := !started
+			buffering := !started || sync_hold_until != 0
 			visible := ui.player_controls_visible(controls, paused, buffering, now)
 			shown_pos := ui.player_shown_position(controls, res.position)
 			cur_sec := i64(shown_pos)
@@ -832,6 +869,7 @@ handle_mpv_event :: proc(
 	started: ^bool,
 	paused: ^bool,
 	with_tracks: bool,
+	suppress_pause_osd: bool = false,
 ) -> bool {
 	#partial switch ev.event_id {
 	case .PROPERTY_CHANGE:
@@ -854,7 +892,8 @@ handle_mpv_event :: proc(
 				next := (cast(^c.int)prop.data)^ != 0
 				if next != paused^ {
 					paused^ = next
-					if next {ui.player_show_controls(controls, sdl.GetTicks())}
+					if next &&
+					   !suppress_pause_osd {ui.player_show_controls(controls, sdl.GetTicks())}
 					controls.dirty = true
 				}
 			}
