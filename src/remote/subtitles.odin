@@ -59,7 +59,7 @@ stem_matches :: proc(file_name, video_stem: string) -> bool {
 guess_sub_lang_and_title :: proc(file_name, video_stem: string) -> (lang, title: string) {
 	stem := strip_ext(file_name)
 	rest := stem
-	if stem_matches(file_name, video_stem) && len(stem) > len(video_stem) {
+	if stem_matches(file_name, video_stem) {
 		rest = strings.trim_left(stem[len(video_stem):], ".-_ ")
 	}
 
@@ -87,11 +87,12 @@ guess_sub_lang_and_title :: proc(file_name, video_stem: string) -> (lang, title:
 	if dot := strings.last_index_byte(file_name, '.'); dot >= 0 {
 		ext = strings.to_upper(file_name[dot + 1:], context.temp_allocator)
 	}
-	clean_title := rest != "" ? rest : stem
-	if ext != "" {
-		title = fmt.aprintf("%s (%s)", clean_title, ext)
+	if ext != "" && rest != "" {
+		title = fmt.aprintf("%s (%s)", rest, ext)
+	} else if ext != "" {
+		title = fmt.aprintf("(%s)", ext)
 	} else {
-		title = strings.clone(clean_title)
+		title = strings.clone(rest)
 	}
 	lang = strings.clone(found_lang)
 	return lang, title

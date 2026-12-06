@@ -397,45 +397,40 @@ populate_tracks :: proc(mpv: ^MPV_Handle) {
 		lang := mpv_track_str(mpv, i, "lang")
 		codec := mpv_track_str(mpv, i, "codec")
 		title := mpv_track_str(mpv, i, "title")
-		code := lang == "" ? "UND" : strings.to_upper(lang, context.temp_allocator)
-		label: string
 		if kind == "audio" {
 			ch, _ := mpv_track_int(mpv, i, "demux-channel-count")
-			if title != "" {
-				label = fmt.aprintf("%s • %s", code, title)
-			} else if ch > 0 && codec != "" {
-				label = fmt.aprintf(
-					"%s • %s %dch",
-					code,
-					strings.to_upper(codec, context.temp_allocator),
-					ch,
-				)
-			} else if codec != "" {
-				label = fmt.aprintf(
-					"%s • %s",
-					code,
-					strings.to_upper(codec, context.temp_allocator),
-				)
-			} else {
-				label = strings.clone(code)
-			}
+			label := pref.audio_label(
+				{
+					language = lang,
+					codec = codec,
+					title = title,
+					channels = int(ch),
+					original = mpv_track_flag(mpv, i, "original"),
+					supported = true,
+				},
+			)
 			append(
 				&ui.audio_menu.options,
 				ui.Track_Option{stream = i32(id), label = label, supported = true},
 			)
 			if selected {ui.audio_menu.selected = i32(id)}
 		} else {
-			if title != "" {
-				label = fmt.aprintf("%s • %s", code, title)
-			} else if codec != "" {
-				label = fmt.aprintf(
-					"%s • %s",
-					code,
-					strings.to_upper(codec, context.temp_allocator),
-				)
-			} else {
-				label = strings.clone(code)
+			ext_name := mpv_track_str(mpv, i, "external-filename")
+			codec_tag := codec
+			if pref.subtitle_format(codec_tag) == .Unknown && ext_name != "" {
+				codec_tag = ext_name
 			}
+			label := pref.subtitle_label(
+				{
+					language = lang,
+					codec = codec_tag,
+					title = title,
+					external = mpv_track_flag(mpv, i, "external"),
+					forced = mpv_track_flag(mpv, i, "forced"),
+					sdh = mpv_track_flag(mpv, i, "hearing-impaired"),
+					supported = true,
+				},
+			)
 			append(
 				&ui.subtitle_menu.options,
 				ui.Track_Option{stream = i32(id), label = label, supported = true},

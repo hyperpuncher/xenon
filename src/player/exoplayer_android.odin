@@ -185,28 +185,46 @@ sync_tracks :: proc(m: ^Exo_Methods) {
 	for line in strings.split_lines_iterator(&it) {
 		if line == "" {continue}
 		parts := strings.split(line, "	", context.temp_allocator)
-		if len(parts) < 5 {continue}
+		if len(parts) < 8 {continue}
 		kind := parts[0]
 		id, ok_id := strconv.parse_int(parts[1])
 		if !ok_id {continue}
 		selected := parts[2] == "1"
 		supported := parts[3] == "1"
-		label := strings.clone(parts[4])
 
 		if kind == "a" {
+			ch, _ := strconv.parse_int(parts[6])
+			label := pref.audio_label(
+				{
+					language = parts[4],
+					codec = parts[5],
+					channels = ch,
+					title = parts[7],
+					supported = supported,
+				},
+			)
 			append(
 				&ui.audio_menu.options,
 				ui.Track_Option{stream = i32(id), label = label, supported = supported},
 			)
 			if selected {ui.audio_menu.selected = i32(id)}
-		} else if kind == "s" {
+		} else if kind == "s" && len(parts) >= 10 {
+			label := pref.subtitle_label(
+				{
+					language = parts[4],
+					codec = parts[5],
+					external = parts[6] == "1",
+					forced = parts[7] == "1",
+					sdh = parts[8] == "1",
+					title = parts[9],
+					supported = supported,
+				},
+			)
 			append(
 				&ui.subtitle_menu.options,
 				ui.Track_Option{stream = i32(id), label = label, supported = supported},
 			)
 			if selected {ui.subtitle_menu.selected = i32(id)}
-		} else {
-			delete(label)
 		}
 	}
 }

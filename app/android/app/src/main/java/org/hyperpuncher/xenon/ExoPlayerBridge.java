@@ -519,21 +519,34 @@ public final class ExoPlayerBridge {
 				Format fmt = group.getTrackFormat(i);
 				boolean selected = group.isTrackSelected(i);
 				boolean supported = group.isTrackSupported(i);
-				String label = formatTrackLabel(type, fmt).replace('\t', ' ').replace('\n', ' ');
+				String lang = sanitizeField(fmt.language);
+				String mime = sanitizeField(fmt.sampleMimeType);
+				String title = sanitizeField(fmt.label);
 				if (type == C.TRACK_TYPE_AUDIO) {
 					int id = audioTracks.size();
 					audioTracks.add(new TrackEntry(mediaGroup, i));
 					sb.append("a\t").append(id).append('\t')
 						.append(selected ? '1' : '0').append('\t')
 						.append(supported ? '1' : '0').append('\t')
-						.append(label).append('\n');
+						.append(lang).append('\t')
+						.append(mime).append('\t')
+						.append(fmt.channelCount).append('\t')
+						.append(title).append('\n');
 				} else {
 					int id = subtitleTracks.size();
 					subtitleTracks.add(new TrackEntry(mediaGroup, i));
+					boolean external = fmt.id != null && fmt.id.startsWith("ext:");
+					boolean forced = (fmt.selectionFlags & C.SELECTION_FLAG_FORCED) != 0;
+					boolean sdh = (fmt.roleFlags & C.ROLE_FLAG_DESCRIBES_MUSIC_AND_SOUND) != 0;
 					sb.append("s\t").append(id).append('\t')
 						.append(selected ? '1' : '0').append('\t')
 						.append(supported ? '1' : '0').append('\t')
-						.append(label).append('\n');
+						.append(lang).append('\t')
+						.append(mime).append('\t')
+						.append(external ? '1' : '0').append('\t')
+						.append(forced ? '1' : '0').append('\t')
+						.append(sdh ? '1' : '0').append('\t')
+						.append(title).append('\n');
 				}
 			}
 		}
@@ -542,59 +555,11 @@ public final class ExoPlayerBridge {
 		snapTracksVersion++;
 	}
 
-	private static String formatTrackLabel(int type, Format fmt) {
-		String code = (fmt.language == null || fmt.language.isEmpty() || "und".equalsIgnoreCase(fmt.language))
-			? "UND"
-			: fmt.language.toUpperCase(Locale.US);
-		String title = fmt.label != null ? fmt.label.trim() : "";
-		String codec = shortCodecName(fmt.sampleMimeType);
-		if (type == C.TRACK_TYPE_AUDIO) {
-			if (!title.isEmpty()) {
-				return code + " • " + title;
-			}
-			if (fmt.channelCount > 0 && !codec.isEmpty()) {
-				return code + " • " + codec + " " + fmt.channelCount + "ch";
-			}
-			if (!codec.isEmpty()) {
-				return code + " • " + codec;
-			}
-			return code;
-		}
-		if (!title.isEmpty()) {
-			return code + " • " + title;
-		}
-		if (!codec.isEmpty()) {
-			return code + " • " + codec;
-		}
-		return code;
-	}
-
-	private static String shortCodecName(@Nullable String mime) {
-		if (mime == null) {
+	private static String sanitizeField(@Nullable String value) {
+		if (value == null || value.isEmpty()) {
 			return "";
 		}
-		switch (mime) {
-			case MimeTypes.AUDIO_AAC: return "AAC";
-			case MimeTypes.AUDIO_AC3: return "AC3";
-			case MimeTypes.AUDIO_E_AC3: return "EAC3";
-			case MimeTypes.AUDIO_E_AC3_JOC: return "EAC3 ATMOS";
-			case MimeTypes.AUDIO_TRUEHD: return "TRUEHD";
-			case MimeTypes.AUDIO_DTS: return "DTS";
-			case MimeTypes.AUDIO_DTS_HD: return "DTS-HD";
-			case MimeTypes.AUDIO_DTS_X: return "DTS:X";
-			case MimeTypes.AUDIO_FLAC: return "FLAC";
-			case MimeTypes.AUDIO_OPUS: return "OPUS";
-			case MimeTypes.AUDIO_VORBIS: return "VORBIS";
-			case MimeTypes.AUDIO_MPEG: return "MP3";
-			case MimeTypes.APPLICATION_SUBRIP: return "SRT";
-			case MimeTypes.TEXT_SSA: return "ASS";
-			case MimeTypes.TEXT_VTT: return "VTT";
-			case MimeTypes.APPLICATION_PGS: return "PGS";
-			case MimeTypes.APPLICATION_VOBSUB: return "VOBSUB";
-			default:
-				int slash = mime.lastIndexOf('/');
-				return slash >= 0 ? mime.substring(slash + 1).toUpperCase(Locale.US) : mime.toUpperCase(Locale.US);
-		}
+		return value.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ').trim();
 	}
 
 	private static String[][] parseLangGroups(@Nullable String[] rawGroups, List<String> flatOut) {

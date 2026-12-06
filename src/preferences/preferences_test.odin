@@ -179,3 +179,130 @@ audio_ranking_prioritizes_original_and_demotes_dubs_and_commentary :: proc(t: ^t
 	)
 	testing.expect(t, audio_base_score({language = "eng", dub = true, original = true}) < 0)
 }
+
+@(test)
+track_labels_format_codecs_channels_and_strip_redundant_language :: proc(t: ^testing.T) {
+	cases := [?]struct {
+		got, want: string,
+	} {
+		{
+			audio_label(
+				{
+					language = "rus",
+					codec = "ac3",
+					channels = 6,
+					title = "RUS (Дубляж)",
+					supported = true,
+				},
+			),
+			"RUS • AC3 5.1 • Дубляж",
+		},
+		{
+			audio_label(
+				{language = "ita", codec = "flac", channels = 2, title = "ITA", supported = true},
+			),
+			"ITA • FLAC 2.0",
+		},
+		{
+			audio_label(
+				{
+					language = "",
+					codec = "ac3",
+					channels = 2,
+					title = "RUS (Мудров)",
+					supported = true,
+				},
+			),
+			"UND • AC3 2.0 • RUS (Мудров)",
+		},
+		{
+			audio_label(
+				{
+					language = "en",
+					codec = "audio/eac3",
+					channels = 6,
+					original = true,
+					supported = true,
+				},
+			),
+			"ENG • EAC3 5.1 • Original",
+		},
+		{
+			audio_label({language = "eng", codec = "truehd", channels = 8, supported = false}),
+			"ENG • TrueHD 7.1 • Not supported",
+		},
+		{
+			subtitle_label(
+				{
+					language = "eng",
+					codec = "hdmv_pgs_subtitle",
+					title = "English (SDH)",
+					supported = true,
+				},
+			),
+			"ENG • PGS • SDH",
+		},
+		{
+			subtitle_label(
+				{
+					language = "fre",
+					codec = "hdmv_pgs_subtitle",
+					title = "French",
+					supported = true,
+				},
+			),
+			"FRA • PGS",
+		},
+		{
+			subtitle_label(
+				{
+					language = "en",
+					codec = "application/x-subrip",
+					title = "en (SRT)",
+					external = true,
+					supported = true,
+				},
+			),
+			"ENG • SRT • External",
+		},
+		{
+			subtitle_label(
+				{
+					language = "rus",
+					codec = "nfs://host/a.srt?version=4.2",
+					title = "ru.forced (SRT)",
+					external = true,
+					supported = true,
+				},
+			),
+			"RUS • SRT • forced • External",
+		},
+		{
+			subtitle_label(
+				{
+					language = "",
+					codec = "nfs://host/a.srt",
+					title = "(SRT)",
+					external = true,
+					supported = true,
+				},
+			),
+			"UND • SRT • External",
+		},
+		{
+			subtitle_label(
+				{
+					language = "es-419",
+					codec = "subrip",
+					title = "Latin American",
+					supported = true,
+				},
+			),
+			"SPA • SRT • Latin American",
+		},
+	}
+	for c in cases {
+		defer delete(c.got)
+		testing.expect_value(t, c.got, c.want)
+	}
+}

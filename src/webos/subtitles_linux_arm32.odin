@@ -97,16 +97,14 @@ setup_subtitles :: proc() {
 	if !ready {return}
 	best := 0
 	for track in info.subtitles {
-		code, owned := language_code(track.language)
-		label := fmt.aprintf(
-			"%s • %s%s%s%s",
-			code,
-			track.codec,
-			track.title == "" ? "" : " • ",
-			track.title,
-			track.kind == .Unsupported ? " • Not supported" : "",
+		label := pref.subtitle_label(
+			{
+				language = track.language,
+				codec = track.codec,
+				title = track.title,
+				supported = track.kind != .Unsupported,
+			},
 		)
-		if owned {delete(code)}
 		append(
 			&ui.subtitle_menu.options,
 			ui.Track_Option{track.index, label, track.kind != .Unsupported},
@@ -115,15 +113,16 @@ setup_subtitles :: proc() {
 	}
 	selected := startup_subtitle
 	for sub, i in sidecars {
-		code, owned := language_code(sub.lang)
 		supported := p.sidecar_format(sub.url) != nil
-		label := fmt.aprintf(
-			"%s • %s • External%s",
-			code,
-			sub.title,
-			supported ? "" : " • Not supported",
+		label := pref.subtitle_label(
+			{
+				language = sub.lang,
+				codec = sub.url,
+				title = sub.title,
+				external = true,
+				supported = supported,
+			},
 		)
-		if owned {delete(code)}
 		id := FIRST_SIDECAR - i32(i)
 		append(&ui.subtitle_menu.options, ui.Track_Option{id, label, supported})
 		if startup_subtitle != -2 || !supported {continue}
