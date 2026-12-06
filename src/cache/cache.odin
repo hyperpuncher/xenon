@@ -147,9 +147,11 @@ get :: proc(s: ^Store, path: string, version: Version) -> ([]u8, bool) {
 	if err != nil || n != len(data) || digest(data) != header {
 		delete(data); _ = remove_entry(s, key); return nil, false
 	}
-	// Keep hit recency across restarts without rewriting the payload. A nil
-	// times argument uses kernel time, including on 32-bit systems.
-	_ = posix.futimens(posix.FD(os.fd(file)), nil)
+	// Only touch on-disk mtime when approaching eviction pressure, avoiding
+	// inode metadata writes on every read when the cache has ample headroom.
+	if s.bytes >= s.budget * 3 / 4 || len(s.entries) >= MAX_ENTRIES * 3 / 4 {
+		_ = posix.futimens(posix.FD(os.fd(file)), nil)
+	}
 	s.clock += 1
 	entry.used = s.clock
 	s.entries[key] = entry
@@ -161,9 +163,20 @@ put :: proc(s: ^Store, path: string, version: Version, data: []u8, replace: bool
 	size := i64(len(data) + HEADER_SIZE)
 	if size > s.budget {return false}
 	key := file_key(s, path, version)
+	hash := digest(data)
 	sync.mutex_guard(&s.mutex)
 	previous, exists := s.entries[key]
 	if exists && !replace {return true}
+	fullpath := fmt.aprintf("%s/%02x.bin", s.directory, string(key[:]))
+	defer delete(fullpath)
+	if exists && previous.size == size {
+		if file, open_err := os.open(fullpath); open_err == nil {
+			header: [HEADER_SIZE]u8
+			n, read_err := os.read_full(file, header[:])
+			_ = os.close(file)
+			if read_err == nil && n == HEADER_SIZE && header == hash {return true}
+		}
+	}
 	// A replacement keeps the previous file until the atomic rename succeeds.
 	old_size: i64
 	incoming := 1
@@ -178,11 +191,8 @@ put :: proc(s: ^Store, path: string, version: Version, data: []u8, replace: bool
 	}
 	body := make([]u8, int(size))
 	defer delete(body)
-	hash := digest(data)
 	copy(body[:HEADER_SIZE], hash[:])
 	copy(body[HEADER_SIZE:], data)
-	fullpath := fmt.aprintf("%s/%02x.bin", s.directory, string(key[:]))
-	defer delete(fullpath)
 	if !storage.write_atomic(fullpath, body, durable = false) {return false}
 	s.clock += 1
 	s.entries[key] = {size, s.clock}

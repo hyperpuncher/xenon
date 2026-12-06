@@ -443,21 +443,22 @@ prefetch_nfos :: proc(data: rawptr, files: []library.NFO_File) {
 	requests := make([]nfs.Read_Request, len(files))
 	defer delete(requests)
 	hits := 0
-	for file, i in files {
+	for &file, i in files {
 		requests[i] = {
 			path = file.path,
 			size = file.size,
 		}
 		bytes, found := cache.get(&library_cache, file.path, {file.size, file.modified_ns})
-		if found {requests[i].data = bytes; hits += 1}
+		if found {requests[i].data = bytes; file.read_ok = true; hits += 1}
 	}
 	fmt.printf("metadata cache hits=%d files=%d\n", hits, len(files))
 	if hits != len(files) {nfs.read_many(load.client, requests, &load.cancelled)}
 	cancelled := sync.atomic_load(&load.cancelled)
 	for &file, i in files {
 		request := requests[i]
+		was_cached := file.read_ok
 		file.data, file.read_ok = request.data, request.error == 0 && !cancelled
-		if hits != len(files) && file.read_ok && file.data != nil {
+		if !was_cached && file.read_ok && file.data != nil {
 			_ = cache.put(&library_cache, file.path, {file.size, file.modified_ns}, file.data)
 		}
 	}

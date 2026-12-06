@@ -226,6 +226,11 @@ derived_payloads_replace_atomically_without_losing_the_previous_snapshot :: proc
 	defer delete(staging)
 	assert(os.make_directory(staging) == nil)
 	assert(os.write_entire_file(fmt.tprintf("%s/block", staging), "block") == nil)
+	testing.expect(
+		t,
+		put(&s, "snapshot", version, payload, replace = true),
+		"unchanged replacement must skip rewriting the file",
+	)
 	testing.expect(t, !put(&s, "snapshot", version, []u8{8, 9}, replace = true))
 	data, found = get(&s, "snapshot", version)
 	testing.expect(
