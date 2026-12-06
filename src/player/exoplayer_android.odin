@@ -489,6 +489,11 @@ play_platform :: proc(req: Request) -> Result {
 					active = false
 				}
 				controls.dirty = true
+			case .MOUSE_WHEEL:
+				if ui.active_track_menu != nil {
+					ui.track_wheel(event.wheel)
+					ui.player_show_controls(&controls, sdl.GetTicks())
+				}
 			case .MOUSE_MOTION, .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP:
 				if x, y, down, click, ok_ptr := ui.pointer_event(&event); ok_ptr {
 					toggle, target := ui.player_pointer(
