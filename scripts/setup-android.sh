@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-for tool in android curl tar unzip sha256sum cmake ninja; do
+for tool in curl tar sha256sum cmake ninja; do
 	command -v "$tool" >/dev/null || {
 		printf 'missing Android setup tool: %s\n' "$tool" >&2
 		exit 1
@@ -9,34 +9,45 @@ done
 
 source scripts/android-env.sh
 root="$ANDROID_TOOLCHAIN"
-stamp=$(sha256sum "$0" scripts/android-env.sh scripts/android/CMakeLists.txt scripts/toolchain.sources patches/odin-arm32-softfp.patch | sha256sum | cut -d' ' -f1)
+stamp=$(sha256sum "$0" scripts/android-env.sh scripts/android/CMakeLists.txt scripts/toolchain.sources patches/odin-arm32-softfp.patch src/native/clay.c vendor/clay/clay.h | sha256sum | cut -d' ' -f1)
 if [[ -f "$root/ready-$stamp" && -x "$android_odin_arm32" ]]; then exit 0; fi
 
-# Install required Android SDK platform, build-tools, and NDK if missing.
-mkdir -p "$ANDROID_SDK_DIR"
-missing_pkgs=()
-[[ -d "$ANDROID_SDK_DIR/platforms/android-36" ]] || missing_pkgs+=("platforms/android-36")
-[[ -d "$ANDROID_SDK_DIR/build-tools/36.0.0" ]] || missing_pkgs+=("build-tools/36.0.0")
-[[ -d "$ANDROID_NDK" ]] || missing_pkgs+=("ndk/$ANDROID_NDK_VERSION")
-if ((${#missing_pkgs[@]} > 0)); then
-	yes | android --sdk="$ANDROID_SDK_DIR" sdk install "${missing_pkgs[@]}"
-fi
+find_sdk_tool() {
+	local name="$1"
+	if [[ -n "${ANDROID_HOME:-}" && -x "$ANDROID_HOME/cmdline-tools/latest/bin/$name" ]]; then
+		printf '%s\n' "$ANDROID_HOME/cmdline-tools/latest/bin/$name"
+	elif [[ -x "/opt/android-sdk/cmdline-tools/latest/bin/$name" ]]; then
+		printf '%s\n' "/opt/android-sdk/cmdline-tools/latest/bin/$name"
+	elif command -v "$name" >/dev/null 2>&1; then
+		command -v "$name"
+	fi
+}
 
-mkdir -p "$root/downloads" "$root/src"
+android_cli=$(find_sdk_tool android)
+sdkmanager_cli=$(find_sdk_tool sdkmanager)
 
-# Download and verify Gradle.
-gradle_zip="$root/downloads/gradle-${ANDROID_GRADLE_VERSION}-bin.zip"
-if [[ ! -f "$gradle_zip" ]]; then
-	curl -fL --retry 3 "https://services.gradle.org/distributions/gradle-${ANDROID_GRADLE_VERSION}-bin.zip" -o "$gradle_zip.part"
-	printf '%s  %s\n' "$ANDROID_GRADLE_SHA256" "$gradle_zip.part" | sha256sum -c -
-	mv "$gradle_zip.part" "$gradle_zip"
-else
-	printf '%s  %s\n' "$ANDROID_GRADLE_SHA256" "$gradle_zip" | sha256sum -c -
-fi
-if [[ ! -x "$android_gradle" ]]; then
-	mkdir -p "$root/gradle"
-	unzip -qo "$gradle_zip" -d "$root/gradle"
-fi
+install_pkg() {
+	local pkg="$1"
+	if [[ -d "$ANDROID_SDK_DIR/$pkg" ]]; then
+		return 0
+	fi
+	printf 'installing Android SDK package %s...\n' "$pkg"
+	if [[ -n "$android_cli" ]]; then
+		printf 'y\n%.0s' {1..5} | "$android_cli" --no-metrics sdk --sdk="$ANDROID_SDK_DIR" install "$pkg"
+	elif [[ -n "$sdkmanager_cli" ]]; then
+		local sdk_pkg="${pkg//\//;}"
+		printf 'y\n%.0s' {1..10} | "$sdkmanager_cli" --sdk_root="$ANDROID_SDK_DIR" --licenses >/dev/null
+		printf 'y\n%.0s' {1..5} | "$sdkmanager_cli" --sdk_root="$ANDROID_SDK_DIR" "$sdk_pkg"
+	else
+		printf 'missing Android SDK package %s and no android/sdkmanager CLI found\n' "$pkg" >&2
+		exit 1
+	fi
+}
+
+mkdir -p "$ANDROID_SDK_DIR" "$root/downloads" "$root/src"
+install_pkg "platforms/android-$ANDROID_PLATFORM_VERSION"
+install_pkg "build-tools/$ANDROID_BUILD_TOOLS_VERSION"
+install_pkg "ndk/$ANDROID_NDK_VERSION"
 
 # Fetch pinned C/C++ sources shared with toolchain.sources.
 fetch_tar() {
@@ -77,26 +88,36 @@ if [[ ! -x "$android_odin_arm32" ]]; then
 	)
 fi
 
+ccache_args=()
+if command -v ccache >/dev/null 2>&1; then
+	export CCACHE_DIR="$root/ccache"
+	ccache_args=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
+fi
+
 jobs=${JOBS:-$(nproc)}
 for abi in "${ANDROID_ABIS[@]}"; do
 	build_dir="$root/build/$abi"
 	runtime_dir="$root/runtime/$abi"
+	rm -rf "$build_dir"
 	mkdir -p "$runtime_dir"
 	cmake -S scripts/android -B "$build_dir" -G Ninja \
 		-DSOURCE_ROOT="$root/src" \
+		-DPROJECT_ROOT="$PWD" \
 		-DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK/build/cmake/android.toolchain.cmake" \
 		-DANDROID_ABI="$abi" \
 		-DANDROID_PLATFORM="android-$ANDROID_API" \
-		-DANDROID_STL=c++_shared \
-		-DCMAKE_BUILD_TYPE=Release
+		-DANDROID_STL=c++_static \
+		-DCMAKE_BUILD_TYPE=Release \
+		"${ccache_args[@]}"
 	cmake --build "$build_dir" --parallel "$jobs"
 
+	rm -f "$runtime_dir/libc++_shared.so"
 	cp -L "$build_dir/SDL/libSDL3.so" "$runtime_dir/libSDL3.so"
 	cp -L "$build_dir/SDL_ttf/libSDL3_ttf.so" "$runtime_dir/libSDL3_ttf.so"
 	cp -L "$build_dir/SDL_image/libSDL3_image.so" "$runtime_dir/libSDL3_image.so"
 	cp -L "$build_dir/libnfs/lib/libnfs.so" "$runtime_dir/libnfs.so"
-	cp -L "$(android_stl_for_abi "$abi")" "$runtime_dir/libc++_shared.so"
 	"$android_strip" --strip-unneeded "$runtime_dir"/*.so
+	cp -L "$build_dir/libclay.a" "$runtime_dir/libclay.a"
 done
 
 touch "$root/ready-$stamp"

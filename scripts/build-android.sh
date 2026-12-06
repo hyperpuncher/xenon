@@ -18,26 +18,41 @@ release)
 	;;
 esac
 
+if ! command -v gradle >/dev/null 2>&1; then
+	printf 'missing gradle; install Gradle 9.9+ first\n' >&2
+	exit 1
+fi
+
 bash scripts/setup-android.sh
 source scripts/android-env.sh
 
+app_version=$(jq -r .version app/webos/appinfo.json)
+IFS=. read -r ver_major ver_minor ver_patch <<<"$app_version"
+app_version_code=$((10#$ver_major * 10000 + 10#$ver_minor * 100 + 10#$ver_patch))
+
 out="$PWD/build/android/$profile"
 work="$PWD/build/android-obj/$profile"
+jni_root="$work/jniLibs"
 gradle_build="$work/gradle"
-mkdir -p "$out" "$work"
+mkdir -p "$out" "$jni_root"
+
+# Remove ABI directories not requested in ANDROID_ABIS without wiping unchanged libs.
+for existing in "$jni_root"/*; do
+	[[ -d "$existing" ]] || continue
+	name=${existing##*/}
+	if [[ " ${ANDROID_ABIS[*]} " != *" $name "* ]]; then
+		rm -rf "$existing"
+	fi
+done
 
 build_abi() {
 	local abi=$1
-	local abi_work="$work/$abi"
-	local jnilibs="$work/jniLibs/$abi"
+	local jnilibs="$jni_root/$abi"
 	local runtime_dir="$ANDROID_TOOLCHAIN/runtime/$abi"
-	local cc odin_target odin_bin
-	cc=$(android_cc_for_abi "$abi")
+	local odin_target odin_bin
 	odin_target=$(android_odin_target_for_abi "$abi")
 	odin_bin=$(android_odin_for_abi "$abi")
-	mkdir -p "$abi_work" "$jnilibs"
-
-	bash scripts/build-clay.sh "$abi_work" "$abi_work/clay.a" "$cc" "$android_ar" -fPIC
+	mkdir -p "$jnilibs"
 
 	local abi_odin_flags=("${odin_flags[@]}")
 	# LLVM's ARM32 backend hits an llvm::Align assertion under -o:speed/-o:size.
@@ -46,19 +61,16 @@ build_abi() {
 	fi
 
 	"$odin_bin" build src -target:"$odin_target" -subtarget:android -minimum-os-version:"$ANDROID_API" \
-		-no-entry-point -build-mode:obj -use-single-module \
-		-out:"$abi_work/xenon.o" "${abi_odin_flags[@]}" -source-code-locations:filename -vet
-
-	"$cc" -shared -fPIC "$abi_work/xenon.o" "$abi_work/clay.a" \
-		-L"$runtime_dir" \
-		-lSDL3 -lSDL3_ttf -lSDL3_image -lnfs -llog -landroid -lm \
-		-Wl,-soname,libmain.so -Wl,--exclude-libs,ALL \
-		-o "$jnilibs/libmain.so"
+		-build-mode:shared -no-entry-point \
+		"${abi_odin_flags[@]}" -source-code-locations:filename -vet \
+		-extra-linker-flags:"-L$runtime_dir -lSDL3 -lSDL3_ttf -lSDL3_image -lnfs -lclay -llog -landroid" \
+		-out:"$jnilibs/libmain.so"
 
 	if [[ "$profile" == release ]]; then
 		"$android_strip" --strip-unneeded "$jnilibs/libmain.so"
 	fi
 
+	rm -f "$jnilibs/libc++_shared.so"
 	cp -L -u "$runtime_dir"/*.so "$jnilibs/"
 }
 
@@ -75,11 +87,13 @@ assets_dir="$work/assets"
 mkdir -p "$assets_dir"
 cp -u app/fonts/Rubik-Medium.ttf "$assets_dir/Rubik-Medium.ttf"
 
-"$android_gradle" -p app/android "$gradle_task" \
+gradle -p app/android "$gradle_task" \
 	-PsdlJavaDir="$ANDROID_TOOLCHAIN/src/SDL/android-project/app/src/main/java" \
-	-PjniLibsDir="$work/jniLibs" \
+	-PjniLibsDir="$jni_root" \
 	-PassetsDir="$assets_dir" \
-	-PxenonBuildDir="$gradle_build"
+	-PxenonBuildDir="$gradle_build" \
+	-PappVersionName="$app_version" \
+	-PappVersionCode="$app_version_code"
 
 cp "$gradle_build/$apk_rel" "$out/xenon.apk"
 printf 'built %s\n' "$out/xenon.apk"

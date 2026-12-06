@@ -48,3 +48,7 @@ set(ENABLE_UTILS OFF CACHE BOOL "" FORCE)
 set(ENABLE_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(ENABLE_DOCUMENTATION OFF CACHE BOOL "" FORCE)
 add_subdirectory("${SOURCE_ROOT}/libnfs" libnfs)
+
+add_library(clay STATIC "${PROJECT_ROOT}/src/native/clay.c")
+target_include_directories(clay PRIVATE "${PROJECT_ROOT}/vendor/clay")
+set_target_properties(clay PROPERTIES POSITION_INDEPENDENT_CODE ON)

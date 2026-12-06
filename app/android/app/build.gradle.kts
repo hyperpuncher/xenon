@@ -6,20 +6,29 @@ val sdlJavaDir = providers.gradleProperty("sdlJavaDir").orNull
 val jniLibsDir = providers.gradleProperty("jniLibsDir").orNull
 val assetsDir = providers.gradleProperty("assetsDir").orNull
 val outBuildDir = providers.gradleProperty("xenonBuildDir").orNull
+val appVersionName = providers.gradleProperty("appVersionName").orElse("0.1.0").get()
+val appVersionCode = providers.gradleProperty("appVersionCode").map(String::toInt).orElse(1).get()
+fun opt(name: String): String? =
+	System.getenv(name)?.takeIf { it.isNotEmpty() } ?: providers.gradleProperty(name).orNull?.takeIf { it.isNotEmpty() }
+
+val releaseKeystorePath = opt("ANDROID_KEYSTORE_PATH")
+val hasReleaseSigning = releaseKeystorePath != null
+
 if (outBuildDir != null) {
 	layout.buildDirectory.set(file(outBuildDir))
 }
 
 android {
 	namespace = "org.hyperpuncher.xenon"
-	compileSdk = 36
+	compileSdk = 37
+	buildToolsVersion = "37.0.0"
 
 	defaultConfig {
 		applicationId = "org.hyperpuncher.xenon"
 		minSdk = 29
-		targetSdk = 36
-		versionCode = 1
-		versionName = "0.1.0"
+		targetSdk = 37
+		versionCode = appVersionCode
+		versionName = appVersionName
 
 		ndk {
 			abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -28,12 +37,14 @@ android {
 
 	signingConfigs {
 		create("release") {
-			val ks = System.getenv("ANDROID_KEYSTORE")
-			if (!ks.isNullOrEmpty()) {
-				storeFile = file(ks)
-				storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
-				keyAlias = System.getenv("ANDROID_KEY_ALIAS")
-				keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+			enableV1Signing = false
+			enableV2Signing = true
+			enableV3Signing = true
+			if (hasReleaseSigning) {
+				storeFile = file(releaseKeystorePath!!)
+				storePassword = opt("ANDROID_KEYSTORE_PASSWORD")
+				keyAlias = opt("ANDROID_KEY_ALIAS")
+				keyPassword = opt("ANDROID_KEY_PASSWORD")
 			}
 		}
 	}
@@ -42,11 +53,7 @@ android {
 		release {
 			isMinifyEnabled = true
 			isShrinkResources = true
-			signingConfig = if (!System.getenv("ANDROID_KEYSTORE").isNullOrEmpty()) {
-				signingConfigs.getByName("release")
-			} else {
-				signingConfigs.getByName("debug")
-			}
+			signingConfig = signingConfigs.getByName(if (hasReleaseSigning) "release" else "debug")
 			proguardFiles(
 				getDefaultProguardFile("proguard-android-optimize.txt"),
 				"proguard-rules.pro"

@@ -1,6 +1,6 @@
 # xenon
 
-lightweight native media browser and player for Linux and webOS
+lightweight native media browser and player for Linux, Android TV, and webOS
 
 ## features
 
@@ -16,10 +16,11 @@ lightweight native media browser and player for Linux and webOS
 
 ## library setup
 
-copy [the example config](app/library.example.json) and set `export_url` and `media_root` for your library.
+configure your NFS share on first launch in the app, or copy [the example config](app/config.example.json) and set `export_url` and `media_root`:
 
-- Linux: `~/.config/xenon/library.json`
-- webOS: `/media/developer/xenon/library.json`
+- Linux: `~/.config/xenon/config.json`
+- Android TV: `/sdcard/Android/data/org.hyperpuncher.xenon/files/config.json`
+- webOS: `/media/developer/xenon/config.json`
 
 ## development
 
@@ -33,6 +34,16 @@ just test
 
 for the odroid, run `just build arm64 && just install odroid`. add `release`
 as the second argument to both recipes to build and install the optimized artifact.
+
+### Android TV
+
+```sh
+just setup-android
+just build android release
+just install android release
+```
+
+requires Gradle 9.9+, Java, and Android SDK command-line tools.
 
 ### webOS
 

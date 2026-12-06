@@ -40,7 +40,7 @@ bundle: (build "linux" "release")
 	sh packaging/linux/bundle.sh build/release/xenon-linux-{{release_arch}}.tar.zst
 
 check-packaging:
-	shellcheck packaging/linux/*.sh scripts/build-linux.sh scripts/install-odroid.sh
+	shellcheck -x packaging/linux/*.sh scripts/build-linux.sh scripts/install-odroid.sh scripts/android-env.sh scripts/setup-android.sh scripts/build-android.sh scripts/install-android.sh
 	shellcheck --shell=bash --exclude=SC2034,SC2154 packaging/aur/xenon-bin/PKGBUILD.in packaging/aur/xenon-git/PKGBUILD
 	desktop-file-validate app/linux/xenon.desktop
 
