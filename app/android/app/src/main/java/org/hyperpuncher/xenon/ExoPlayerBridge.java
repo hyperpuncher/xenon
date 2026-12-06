@@ -75,6 +75,9 @@ public final class ExoPlayerBridge {
 
 	private int originalDisplayModeId = -1;
 	private float appliedFrameRate = 0f;
+	private String[][] preferredAudioGroups = new String[0][];
+	private boolean userSelectedAudio = false;
+	private int appliedAutoAudioScore = Integer.MIN_VALUE;
 	private String[][] preferredSubGroups = new String[0][];
 	private boolean userSelectedSubtitle = false;
 	private int appliedAutoSubtitleScore = 0;
@@ -191,6 +194,7 @@ public final class ExoPlayerBridge {
 			if (player == null || index < 0 || index >= audioTracks.size()) {
 				return;
 			}
+			userSelectedAudio = true;
 			TrackEntry entry = audioTracks.get(index);
 			TrackSelectionParameters params = player.getTrackSelectionParameters()
 				.buildUpon()
@@ -287,25 +291,18 @@ public final class ExoPlayerBridge {
 			.setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
 			.build();
 
+		userSelectedAudio = false;
+		appliedAutoAudioScore = Integer.MIN_VALUE;
 		userSelectedSubtitle = false;
 		appliedAutoSubtitleScore = 0;
-		List<String[]> subGroups = new ArrayList<>();
+		List<String> flatAudio = new ArrayList<>();
+		preferredAudioGroups = parseLangGroups(prefAudio, flatAudio);
 		List<String> flatSubs = new ArrayList<>();
-		if (prefSubs != null) {
-			for (String group : prefSubs) {
-				if (group == null || group.isEmpty()) {
-					continue;
-				}
-				String[] aliases = group.split(",");
-				subGroups.add(aliases);
-				Collections.addAll(flatSubs, aliases);
-			}
-		}
-		preferredSubGroups = subGroups.toArray(new String[0][]);
+		preferredSubGroups = parseLangGroups(prefSubs, flatSubs);
 
 		TrackSelectionParameters.Builder trackBuilder = p.getTrackSelectionParameters().buildUpon();
-		if (prefAudio != null && prefAudio.length > 0) {
-			trackBuilder.setPreferredAudioLanguages(prefAudio);
+		if (!flatAudio.isEmpty()) {
+			trackBuilder.setPreferredAudioLanguages(flatAudio.toArray(new String[0]));
 		}
 		if (!flatSubs.isEmpty()) {
 			trackBuilder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false);
@@ -356,6 +353,7 @@ public final class ExoPlayerBridge {
 
 			@Override
 			public void onTracksChanged(Tracks tracks) {
+				maybeSelectBestAudio(p, tracks);
 				maybeSelectBestSubtitle(p, tracks);
 				rebuildTracks(tracks);
 				updateFrameRateFromTracks(tracks);
@@ -599,7 +597,22 @@ public final class ExoPlayerBridge {
 		}
 	}
 
-	private int subtitleLanguageRank(@Nullable String language) {
+	private static String[][] parseLangGroups(@Nullable String[] rawGroups, List<String> flatOut) {
+		List<String[]> parsed = new ArrayList<>();
+		if (rawGroups != null) {
+			for (String group : rawGroups) {
+				if (group == null || group.isEmpty()) {
+					continue;
+				}
+				String[] aliases = group.split(",");
+				parsed.add(aliases);
+				Collections.addAll(flatOut, aliases);
+			}
+		}
+		return parsed.toArray(new String[0][]);
+	}
+
+	private static int languageRank(String[][] groups, @Nullable String language) {
 		if (language == null || language.isEmpty() || "und".equalsIgnoreCase(language)) {
 			return 0;
 		}
@@ -608,14 +621,18 @@ public final class ExoPlayerBridge {
 		if (dash >= 0) {
 			base = base.substring(0, dash);
 		}
-		for (int i = 0; i < preferredSubGroups.length; i++) {
-			for (String code : preferredSubGroups[i]) {
+		for (int i = 0; i < groups.length; i++) {
+			for (String code : groups[i]) {
 				if (base.equalsIgnoreCase(code)) {
-					return preferredSubGroups.length - i;
+					return groups.length - i;
 				}
 			}
 		}
 		return 0;
+	}
+
+	private static boolean labelContains(@Nullable String label, String needleLower) {
+		return label != null && !label.isEmpty() && label.toLowerCase(Locale.ROOT).contains(needleLower);
 	}
 
 	private static boolean labelHasToken(@Nullable String label, String wanted) {
@@ -639,8 +656,80 @@ public final class ExoPlayerBridge {
 		return false;
 	}
 
+	private int scoreAudioFormat(Format fmt) {
+		String lower = fmt.label != null ? fmt.label.toLowerCase(Locale.ROOT) : "";
+		int base;
+		if ((fmt.roleFlags & (C.ROLE_FLAG_COMMENTARY | C.ROLE_FLAG_DESCRIBES_VIDEO)) != 0
+			|| lower.contains("commentary")
+			|| lower.contains("комментар")
+			|| lower.contains("audio description")
+			|| lower.contains("тифло")) {
+			base = -10_000;
+		} else if ((fmt.roleFlags & C.ROLE_FLAG_DUB) != 0
+			|| lower.contains("dub")
+			|| lower.contains("дубляж")
+			|| lower.contains("mvo")
+			|| lower.contains("dvo")) {
+			base = -100;
+		} else if (lower.contains("original") || lower.contains("оригинал")) {
+			base = 1_000;
+		} else {
+			base = (fmt.selectionFlags & C.SELECTION_FLAG_DEFAULT) != 0 ? 10 : 0;
+		}
+		int langRank = languageRank(preferredAudioGroups, fmt.language);
+		if (base < 0) {
+			return base * 100 + langRank * 10 + 1;
+		}
+		int marked = base >= 900 ? 1 : 0;
+		return marked * 1_000_000 + langRank * 10_000 + base * 2 + 1;
+	}
+
+	private void maybeSelectBestAudio(ExoPlayer p, Tracks tracks) {
+		if (userSelectedAudio) {
+			return;
+		}
+		TrackGroup bestGroup = null;
+		int bestTrackIndex = -1;
+		int bestScore = Integer.MIN_VALUE;
+		boolean bestSelected = false;
+		for (Tracks.Group group : tracks.getGroups()) {
+			if (group.getType() != C.TRACK_TYPE_AUDIO) {
+				continue;
+			}
+			for (int i = 0; i < group.length; i++) {
+				if (!group.isTrackSupported(i)) {
+					continue;
+				}
+				int score = scoreAudioFormat(group.getTrackFormat(i));
+				if (bestGroup == null || score > bestScore) {
+					bestScore = score;
+					bestGroup = group.getMediaTrackGroup();
+					bestTrackIndex = i;
+					bestSelected = group.isTrackSelected(i);
+				}
+			}
+		}
+		if (bestGroup != null && bestScore > appliedAutoAudioScore) {
+			appliedAutoAudioScore = bestScore;
+			if (!bestSelected) {
+				TrackSelectionParameters params = p.getTrackSelectionParameters()
+					.buildUpon()
+					.setOverrideForType(
+						new TrackSelectionOverride(bestGroup, Collections.singletonList(bestTrackIndex))
+					)
+					.build();
+				p.setTrackSelectionParameters(params);
+			}
+		}
+	}
+
 	private int scoreSubtitleFormat(Format fmt) {
-		int langRank = subtitleLanguageRank(fmt.language);
+		if ((fmt.roleFlags & C.ROLE_FLAG_COMMENTARY) != 0
+			|| labelHasToken(fmt.label, "commentary")
+			|| labelContains(fmt.label, "комментар")) {
+			return 0;
+		}
+		int langRank = languageRank(preferredSubGroups, fmt.language);
 		if (langRank == 0) {
 			return 0;
 		}

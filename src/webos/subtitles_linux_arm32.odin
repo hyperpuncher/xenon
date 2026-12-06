@@ -127,7 +127,7 @@ setup_subtitles :: proc() {
 		id := FIRST_SIDECAR - i32(i)
 		append(&ui.subtitle_menu.options, ui.Track_Option{id, label, supported})
 		if startup_subtitle != -2 || !supported {continue}
-		forced, sdh := pref.subtitle_flags(sub.title)
+		forced, sdh, commentary := pref.subtitle_flags(sub.title)
 		score := pref.subtitle_score(
 			ui.preferences.subtitles,
 			{
@@ -136,6 +136,7 @@ setup_subtitles :: proc() {
 				external = true,
 				forced = forced,
 				sdh = sdh,
+				commentary = commentary,
 			},
 		)
 		if score > best {best, selected = score, id}

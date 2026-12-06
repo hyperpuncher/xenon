@@ -296,22 +296,22 @@ play_platform :: proc(req: Request) -> Result {
 	jsub_urls := jni_make_string_array(m.env, sub_urls)
 	jsub_titles := jni_make_string_array(m.env, sub_titles)
 	jsub_langs := jni_make_string_array(m.env, sub_langs)
-	sub_groups := make([dynamic]string, 0, len(ui.preferences.subtitles), context.temp_allocator)
-	for lang in ui.preferences.subtitles {
-		if lang == .None {continue}
-		single := pref.Priority{lang, .None, .None, .None, .None, .None}
-		joined := strings.join(
-			pref.codes(single, context.temp_allocator),
-			",",
-			context.temp_allocator,
-		)
-		if joined != "" {append(&sub_groups, joined)}
+	lang_groups :: proc(order: pref.Priority) -> []string {
+		groups := make([dynamic]string, 0, len(order), context.temp_allocator)
+		for lang in order {
+			if lang == .None {continue}
+			single := pref.Priority{lang, .None, .None, .None, .None, .None}
+			joined := strings.join(
+				pref.codes(single, context.temp_allocator),
+				",",
+				context.temp_allocator,
+			)
+			if joined != "" {append(&groups, joined)}
+		}
+		return groups[:]
 	}
-	jpref_audio := jni_make_string_array(
-		m.env,
-		pref.codes(ui.preferences.audio, context.temp_allocator),
-	)
-	jpref_subs := jni_make_string_array(m.env, sub_groups[:])
+	jpref_audio := jni_make_string_array(m.env, lang_groups(ui.preferences.audio))
+	jpref_subs := jni_make_string_array(m.env, lang_groups(ui.preferences.subtitles))
 	defer {
 		if jurl != nil {m.env->DeleteLocalRef(jurl)}
 		if jsub_urls != nil {m.env->DeleteLocalRef(jsub_urls)}

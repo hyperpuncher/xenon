@@ -13,26 +13,22 @@ metadata :: proc(dictionary: ^AVDictionary, key: cstring) -> string {
 	return entry == nil ? "" : string(entry.value)
 }
 
-// Never rank codecs here: an unsupported original must not become a dubbed track.
-audio_score :: proc(disposition: i32, title, language, original_language: string) -> int {
-	lower := strings.to_lower(title, context.temp_allocator)
-	if disposition & (DISPOSITION_COMMENT | 1 << 8 | 1 << 9) != 0 ||
-	   strings.contains(lower, "commentary") ||
-	   strings.contains(lower, "комментар") ||
-	   strings.contains(lower, "audio description") ||
-	   strings.contains(lower, "тифло") {return -10000}
-	dubbed :=
-		disposition & DISPOSITION_DUB != 0 ||
-		strings.contains(lower, "dub") ||
-		strings.contains(lower, "дубляж") ||
-		strings.contains(lower, "mvo") ||
-		strings.contains(lower, "dvo")
-	if dubbed {return -100}
-	if disposition & DISPOSITION_ORIGINAL != 0 ||
-	   strings.contains(lower, "original") ||
-	   strings.contains(lower, "оригинал") {return 1000}
-	if original_language != "" && strings.equal_fold(language, original_language) {return 900}
-	return disposition & DISPOSITION_DEFAULT != 0 ? 10 : 0
+audio_candidate :: proc(
+	disposition: i32,
+	title, language, original_language: string,
+	supported := false,
+) -> pref.Audio_Candidate {
+	return {
+		language = language,
+		title = title,
+		original_language = original_language,
+		default = disposition & DISPOSITION_DEFAULT != 0,
+		original = disposition & DISPOSITION_ORIGINAL != 0,
+		dub = disposition & DISPOSITION_DUB != 0,
+		commentary = disposition & (DISPOSITION_COMMENT | 1 << 8) != 0,
+		visual_impaired = disposition & (1 << 9) != 0,
+		supported = supported,
+	}
 }
 
 original_audio :: proc(
@@ -40,28 +36,24 @@ original_audio :: proc(
 	order: pref.Priority = pref.DEFAULT.audio,
 ) -> i32 {
 	best: i32 = -1
-	score, rank := min(int), 0
-	is_original, supported: bool
+	best_score := min(int)
 	original_language := metadata(cast(^AVDictionary)format.metadata, "original_language")
 	for stream in format.streams[:format.nb_streams] {
 		if stream.codecpar.codec_type != 1 {continue}
 		title, language :=
 			metadata(stream.metadata, "title"), metadata(stream.metadata, "language")
-		value := audio_score(stream.disposition, title, language, original_language)
-		if value < 0 {continue}
-		marked := value >= 900
-		priority := pref.rank(order, language)
-		compatible := supported_audio_codec(stream.codecpar) != 0
-		better := best < 0
-		if !better {
-			// Explicit original markers win first. Language order only breaks ties
-			// between equally marked or equally unmarked tracks.
-			if marked !=
-			   is_original {better = marked} else if priority != rank {better = priority > rank} else if value != score {better = value > score} else {better = compatible && !supported}
-		}
-		if better {
-			score, rank = value, priority
-			is_original, supported, best = marked, compatible, stream.index
+		candidate := audio_candidate(
+			stream.disposition,
+			title,
+			language,
+			original_language,
+			supported_audio_codec(stream.codecpar) != 0,
+		)
+		score := pref.audio_score(order, candidate)
+		if score < 0 {continue}
+		if best < 0 || score > best_score {
+			best_score = score
+			best = stream.index
 		}
 	}
 	return best
@@ -106,7 +98,9 @@ find_audio :: proc(r: ^Reader) {
 				codec = strings.clone(string(avcodec_get_name(stream.codecpar.codec_id))),
 				channels = stream.codecpar.channel_layout.channels,
 				supported = supported_audio_codec(stream.codecpar) != 0,
-				original = audio_score(stream.disposition, title, language, original_language) >=
+				original = pref.audio_base_score(
+					audio_candidate(stream.disposition, title, language, original_language),
+				) >=
 				900,
 				default = stream.disposition & DISPOSITION_DEFAULT != 0,
 			},

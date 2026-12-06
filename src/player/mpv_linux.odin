@@ -265,11 +265,74 @@ mpv_cmd :: proc(mpv: ^MPV_Handle, args: ..cstring) -> c.int {
 }
 
 @(private)
-mpv_prop_str :: proc(mpv: ^MPV_Handle, name: cstring) -> string {
+mpv_prop_str :: proc(mpv: ^MPV_Handle, name: cstring, allocator := context.allocator) -> string {
 	s := mpv_get_property_string(mpv, name)
 	if s == nil {return ""}
 	defer mpv_free(rawptr(s))
-	return strings.clone(string(s))
+	return strings.clone(string(s), allocator)
+}
+
+@(private = "file")
+mpv_track_str :: proc(mpv: ^MPV_Handle, index: i64, field: string) -> string {
+	return mpv_prop_str(
+		mpv,
+		fmt.ctprintf("track-list/%d/%s", index, field),
+		context.temp_allocator,
+	)
+}
+
+@(private = "file")
+mpv_track_flag :: proc(mpv: ^MPV_Handle, index: i64, field: string) -> bool {
+	val: c.int
+	return(
+		mpv_get_property(mpv, fmt.ctprintf("track-list/%d/%s", index, field), .FLAG, &val) == 0 &&
+		val != 0 \
+	)
+}
+
+@(private = "file")
+mpv_track_int :: proc(mpv: ^MPV_Handle, index: i64, field: string) -> (i64, bool) {
+	val: i64
+	ok := mpv_get_property(mpv, fmt.ctprintf("track-list/%d/%s", index, field), .INT64, &val) == 0
+	return val, ok
+}
+
+@(private)
+select_best_audio :: proc(mpv: ^MPV_Handle, order: pref.Priority) {
+	count: i64
+	if mpv_get_property(mpv, "track-list/count", .INT64, &count) != 0 || count <= 0 {return}
+	original_language := mpv_prop_str(
+		mpv,
+		"metadata/by-key/original_language",
+		context.temp_allocator,
+	)
+	best_score := min(int)
+	best_id: i64 = -1
+	for i in 0 ..< count {
+		if mpv_track_str(mpv, i, "type") != "audio" {continue}
+		id, ok := mpv_track_int(mpv, i, "id")
+		if !ok {continue}
+		score := pref.audio_score(
+			order,
+			{
+				language = mpv_track_str(mpv, i, "lang"),
+				title = mpv_track_str(mpv, i, "title"),
+				original_language = original_language,
+				default = mpv_track_flag(mpv, i, "default"),
+				original = mpv_track_flag(mpv, i, "original"),
+				commentary = mpv_track_flag(mpv, i, "commentary"),
+				visual_impaired = mpv_track_flag(mpv, i, "visual-impaired"),
+				supported = true,
+			},
+		)
+		if best_id < 0 || score > best_score {
+			best_score = score
+			best_id = id
+		}
+	}
+	if best_id >= 0 {
+		_ = mpv_set_property_string(mpv, "aid", fmt.ctprintf("%d", best_id))
+	}
 }
 
 @(private)
@@ -285,37 +348,26 @@ select_best_subtitle :: proc(mpv: ^MPV_Handle, subtitles: []External_Sub, order:
 	best_score := 0
 	best_id: i64 = -1
 	for i in 0 ..< count {
-		kind := mpv_prop_str(mpv, fmt.ctprintf("track-list/%d/type", i))
-		defer delete(kind)
-		if kind != "sub" {continue}
-		id: i64
-		if mpv_get_property(mpv, fmt.ctprintf("track-list/%d/id", i), .INT64, &id) != 0 {continue}
-		lang := mpv_prop_str(mpv, fmt.ctprintf("track-list/%d/lang", i))
-		defer delete(lang)
-		codec := mpv_prop_str(mpv, fmt.ctprintf("track-list/%d/codec", i))
-		defer delete(codec)
-		title := mpv_prop_str(mpv, fmt.ctprintf("track-list/%d/title", i))
-		defer delete(title)
-		ext_name := mpv_prop_str(mpv, fmt.ctprintf("track-list/%d/external-filename", i))
-		defer delete(ext_name)
-		is_external, is_default, is_forced, is_hi: c.int
-		_ = mpv_get_property(mpv, fmt.ctprintf("track-list/%d/external", i), .FLAG, &is_external)
-		_ = mpv_get_property(mpv, fmt.ctprintf("track-list/%d/default", i), .FLAG, &is_default)
-		_ = mpv_get_property(mpv, fmt.ctprintf("track-list/%d/forced", i), .FLAG, &is_forced)
-		_ = mpv_get_property(mpv, fmt.ctprintf("track-list/%d/hearing-impaired", i), .FLAG, &is_hi)
+		if mpv_track_str(mpv, i, "type") != "sub" {continue}
+		id, ok := mpv_track_int(mpv, i, "id")
+		if !ok {continue}
+		codec := mpv_track_str(mpv, i, "codec")
+		title := mpv_track_str(mpv, i, "title")
+		ext_name := mpv_track_str(mpv, i, "external-filename")
 		format := pref.subtitle_format(codec)
 		if format == .Unknown && ext_name != "" {format = pref.subtitle_format(ext_name)}
-		forced_title, sdh_title := pref.subtitle_flags(title)
-		forced_ext, sdh_ext := pref.subtitle_flags(ext_name)
+		forced_title, sdh_title, comm_title := pref.subtitle_flags(title)
+		forced_ext, sdh_ext, comm_ext := pref.subtitle_flags(ext_name)
 		score := pref.subtitle_score(
 			order,
 			{
-				language = lang,
+				language = mpv_track_str(mpv, i, "lang"),
 				format = format,
-				external = is_external != 0,
-				default = is_default != 0,
-				forced = is_forced != 0 || forced_title || forced_ext,
-				sdh = is_hi != 0 || sdh_title || sdh_ext,
+				external = mpv_track_flag(mpv, i, "external"),
+				default = mpv_track_flag(mpv, i, "default"),
+				forced = mpv_track_flag(mpv, i, "forced") || forced_title || forced_ext,
+				sdh = mpv_track_flag(mpv, i, "hearing-impaired") || sdh_title || sdh_ext,
+				commentary = mpv_track_flag(mpv, i, "commentary") || comm_title || comm_ext,
 			},
 		)
 		if score > best_score {
@@ -337,30 +389,18 @@ populate_tracks :: proc(mpv: ^MPV_Handle) {
 	count: i64
 	if mpv_get_property(mpv, "track-list/count", .INT64, &count) != 0 || count <= 0 {return}
 	for i in 0 ..< count {
-		kind := mpv_prop_str(mpv, fmt.ctprintf("track-list/%d/type", i))
-		defer delete(kind)
+		kind := mpv_track_str(mpv, i, "type")
 		if kind != "audio" && kind != "sub" {continue}
-		id: i64
-		if mpv_get_property(mpv, fmt.ctprintf("track-list/%d/id", i), .INT64, &id) != 0 {continue}
-		selected: c.int
-		_ = mpv_get_property(mpv, fmt.ctprintf("track-list/%d/selected", i), .FLAG, &selected)
-		lang := mpv_prop_str(mpv, fmt.ctprintf("track-list/%d/lang", i))
-		defer delete(lang)
-		codec := mpv_prop_str(mpv, fmt.ctprintf("track-list/%d/codec", i))
-		defer delete(codec)
-		title := mpv_prop_str(mpv, fmt.ctprintf("track-list/%d/title", i))
-		defer delete(title)
-
+		id, ok := mpv_track_int(mpv, i, "id")
+		if !ok {continue}
+		selected := mpv_track_flag(mpv, i, "selected")
+		lang := mpv_track_str(mpv, i, "lang")
+		codec := mpv_track_str(mpv, i, "codec")
+		title := mpv_track_str(mpv, i, "title")
 		code := lang == "" ? "UND" : strings.to_upper(lang, context.temp_allocator)
 		label: string
 		if kind == "audio" {
-			ch: i64
-			_ = mpv_get_property(
-				mpv,
-				fmt.ctprintf("track-list/%d/demux-channel-count", i),
-				.INT64,
-				&ch,
-			)
+			ch, _ := mpv_track_int(mpv, i, "demux-channel-count")
 			if title != "" {
 				label = fmt.aprintf("%s • %s", code, title)
 			} else if ch > 0 && codec != "" {
@@ -383,7 +423,7 @@ populate_tracks :: proc(mpv: ^MPV_Handle) {
 				&ui.audio_menu.options,
 				ui.Track_Option{stream = i32(id), label = label, supported = true},
 			)
-			if selected != 0 {ui.audio_menu.selected = i32(id)}
+			if selected {ui.audio_menu.selected = i32(id)}
 		} else {
 			if title != "" {
 				label = fmt.aprintf("%s • %s", code, title)
@@ -400,7 +440,7 @@ populate_tracks :: proc(mpv: ^MPV_Handle) {
 				&ui.subtitle_menu.options,
 				ui.Track_Option{stream = i32(id), label = label, supported = true},
 			)
-			if selected != 0 {ui.subtitle_menu.selected = i32(id)}
+			if selected {ui.subtitle_menu.selected = i32(id)}
 		}
 	}
 }
@@ -921,6 +961,7 @@ handle_mpv_event :: proc(
 			controls.dirty = true
 		}
 	case .FILE_LOADED:
+		select_best_audio(mpv, ui.preferences.audio)
 		select_best_subtitle(mpv, req.subtitles, ui.preferences.subtitles)
 		if with_tracks {
 			populate_tracks(mpv)

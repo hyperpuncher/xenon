@@ -4,6 +4,8 @@ import "../storage"
 import "core:encoding/json"
 import "core:os"
 import "core:strings"
+import "core:unicode"
+import "core:unicode/utf8"
 
 Language :: enum {
 	None,
@@ -168,6 +170,88 @@ rank :: proc(order: Priority, tag: string) -> int {
 	return 0
 }
 
+// Zero-allocation UTF-8 case-insensitive substring match for lowercase needles.
+contains_fold :: proc(haystack, needle: string) -> bool {
+	if needle == "" {return true}
+	if len(haystack) < len(needle) {return false}
+	for start := 0; start < len(haystack); {
+		hi := start
+		ni := 0
+		matched := true
+		for ni < len(needle) {
+			if hi >= len(haystack) {
+				matched = false
+				break
+			}
+			hr, hw := utf8.decode_rune_in_string(haystack[hi:])
+			nr, nw := utf8.decode_rune_in_string(needle[ni:])
+			if unicode.to_lower(hr) != unicode.to_lower(nr) {
+				matched = false
+				break
+			}
+			hi += hw
+			ni += nw
+		}
+		if matched {return true}
+		_, step := utf8.decode_rune_in_string(haystack[start:])
+		start += max(step, 1)
+	}
+	return false
+}
+
+Audio_Candidate :: struct {
+	language:          string,
+	title:             string,
+	original_language: string,
+	default:           bool,
+	original:          bool,
+	dub:               bool,
+	commentary:        bool,
+	visual_impaired:   bool,
+	supported:         bool,
+}
+
+// Never rank codecs here: an unsupported original must not become a dubbed track.
+audio_base_score :: proc(candidate: Audio_Candidate) -> int {
+	if candidate.commentary ||
+	   candidate.visual_impaired ||
+	   contains_fold(candidate.title, "commentary") ||
+	   contains_fold(candidate.title, "комментар") ||
+	   contains_fold(candidate.title, "audio description") ||
+	   contains_fold(candidate.title, "тифло") {return -10_000}
+	if candidate.dub ||
+	   contains_fold(candidate.title, "dub") ||
+	   contains_fold(candidate.title, "дубляж") ||
+	   contains_fold(candidate.title, "mvo") ||
+	   contains_fold(candidate.title, "dvo") {return -100}
+	if candidate.original ||
+	   contains_fold(candidate.title, "original") ||
+	   contains_fold(candidate.title, "оригинал") {return 1_000}
+	if candidate.original_language != "" {
+		track_lang := language(candidate.language)
+		orig_lang := language(candidate.original_language)
+		if (track_lang != .None && track_lang == orig_lang) ||
+		   strings.equal_fold(candidate.language, candidate.original_language) {return 900}
+	}
+	return candidate.default ? 10 : 0
+}
+
+// Shared audio ranking across Linux, webOS, and Android:
+// explicit original > language preference > default > supported; dubs and commentary stay negative.
+audio_score :: proc(order: Priority, candidate: Audio_Candidate) -> int {
+	base := audio_base_score(candidate)
+	if base < 0 {
+		return base * 100 + rank(order, candidate.language) * 10 + int(candidate.supported)
+	}
+	marked := base >= 900 ? 1 : 0
+	return(
+		marked * 1_000_000 +
+		rank(order, candidate.language) * 10_000 +
+		base * 2 +
+		int(candidate.supported) \
+	)
+}
+
 Subtitle_Format :: enum {
 	Unknown,
 	Bitmap,
@@ -177,12 +261,13 @@ Subtitle_Format :: enum {
 }
 
 Subtitle_Candidate :: struct {
-	language: string,
-	format:   Subtitle_Format,
-	external: bool,
-	default:  bool,
-	forced:   bool,
-	sdh:      bool,
+	language:   string,
+	format:     Subtitle_Format,
+	external:   bool,
+	default:    bool,
+	forced:     bool,
+	sdh:        bool,
+	commentary: bool,
 }
 
 subtitle_format :: proc(tag: string) -> Subtitle_Format {
@@ -206,9 +291,10 @@ subtitle_format :: proc(tag: string) -> Subtitle_Format {
 	return .Unknown
 }
 
-subtitle_flags :: proc(name: string) -> (forced, sdh: bool) {
+subtitle_flags :: proc(name: string) -> (forced, sdh, commentary: bool) {
 	scan := name
 	if query := strings.index_byte(scan, '?'); query >= 0 {scan = scan[:query]}
+	if contains_fold(scan, "комментар") {commentary = true}
 	is_sep :: proc(ch: u8) -> bool {
 		return(
 			ch == '.' ||
@@ -230,6 +316,7 @@ subtitle_flags :: proc(name: string) -> (forced, sdh: bool) {
 		scan = scan[end:]
 		if strings.equal_fold(tok, "forced") {forced = true}
 		if strings.equal_fold(tok, "sdh") || strings.equal_fold(tok, "cc") {sdh = true}
+		if strings.equal_fold(tok, "commentary") {commentary = true}
 	}
 	return
 }
@@ -237,6 +324,7 @@ subtitle_flags :: proc(name: string) -> (forced, sdh: bool) {
 // Shared subtitle ranking across Linux, webOS, and Android:
 // language > full over forced > text over bitmap > external > SRT > VTT > ASS > non-SDH > default.
 subtitle_score :: proc(order: Priority, candidate: Subtitle_Candidate) -> int {
+	if candidate.commentary {return 0}
 	lang_rank := rank(order, candidate.language)
 	if lang_rank == 0 {return 0}
 	score := lang_rank * 10_000

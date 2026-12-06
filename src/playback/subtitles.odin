@@ -41,9 +41,9 @@ find_subtitles :: proc(r: ^Reader, order: pref.Priority = pref.DEFAULT.subtitles
 				copy(track.header, (cast([^]u8)cp.extradata)[:cp.extradata_size])
 			}
 		}
-		forced_title, sdh_title := pref.subtitle_flags(track.title)
+		forced_title, sdh_title, commentary_title := pref.subtitle_flags(track.title)
 		score :=
-			track.kind == .Unsupported ? 0 : pref.subtitle_score(order, {language = track.language, format = pref.subtitle_format(track.codec), default = (stream.disposition & 1) != 0, forced = (stream.disposition & 64) != 0 || forced_title, sdh = (stream.disposition & 128) != 0 || sdh_title})
+			track.kind == .Unsupported ? 0 : pref.subtitle_score(order, {language = track.language, format = pref.subtitle_format(track.codec), default = (stream.disposition & 1) != 0, forced = (stream.disposition & 64) != 0 || forced_title, sdh = (stream.disposition & 128) != 0 || sdh_title, commentary = (stream.disposition & DISPOSITION_COMMENT) != 0 || commentary_title})
 		track.score = score
 		append(&r.info.subtitles, track)
 		if score > 0 && (r.info.subtitle_stream < 0 || score > best) {

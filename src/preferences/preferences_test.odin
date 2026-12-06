@@ -126,6 +126,56 @@ subtitle_ranking_prioritizes_external_srt_and_demotes_bitmap_and_forced :: proc(
 		Subtitle_Format.Bitmap,
 	)
 
-	forced, sdh := subtitle_flags("Movie.2024.eng.SDH.forced.srt")
-	testing.expect(t, forced && sdh)
+	forced, sdh, commentary := subtitle_flags("Movie.2024.eng.SDH.forced.srt")
+	testing.expect(t, forced && sdh && !commentary)
+	_, _, eng_comm := subtitle_flags("Commentary by Director Sam Mendes")
+	_, _, rus_comm := subtitle_flags("Комментарии режиссёра")
+	testing.expect(t, eng_comm && rus_comm)
+	testing.expect_value(
+		t,
+		subtitle_score(order, {language = "eng", format = .SRT, commentary = true}),
+		0,
+	)
+}
+
+@(test)
+audio_ranking_prioritizes_original_and_demotes_dubs_and_commentary :: proc(t: ^testing.T) {
+	order := DEFAULT.audio // .eng, .jpn, .kor
+	orig_jpn := audio_score(order, {language = "jpn", original = true, supported = true})
+	orig_title_ru := audio_score(
+		order,
+		{language = "ita", title = "Оригинал", supported = true},
+	)
+	orig_meta := audio_score(order, {language = "fra", original_language = "fr", supported = true})
+	eng_default := audio_score(order, {language = "eng", default = true, supported = true})
+	eng_plain := audio_score(order, {language = "eng", supported = true})
+	eng_unsup := audio_score(order, {language = "eng", supported = false})
+	rus_dub := audio_score(
+		order,
+		{language = "rus", title = "RUS (Дубляж)", default = true, supported = true},
+	)
+	eng_dub := audio_score(
+		order,
+		{language = "eng", title = "Dub, Blu-Ray", default = true, supported = true},
+	)
+	eng_comm := audio_score(
+		order,
+		{language = "eng", title = "Commentary by Director", original = true, supported = true},
+	)
+
+	testing.expect(t, orig_jpn > orig_title_ru)
+	testing.expect(t, orig_title_ru > orig_meta)
+	testing.expect(t, orig_meta > eng_default)
+	testing.expect(t, eng_default > eng_plain)
+	testing.expect(t, eng_plain > eng_unsup)
+	testing.expect(t, eng_unsup >= 0)
+	testing.expect(t, eng_dub < 0 && rus_dub < 0 && eng_comm < 0)
+	testing.expect(t, eng_dub > rus_dub)
+	testing.expect(t, rus_dub > eng_comm)
+	testing.expect_value(
+		t,
+		audio_base_score({language = "jpn"}),
+		audio_base_score({language = "eng", title = "English main"}),
+	)
+	testing.expect(t, audio_base_score({language = "eng", dub = true, original = true}) < 0)
 }
