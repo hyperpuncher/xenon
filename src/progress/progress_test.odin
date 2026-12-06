@@ -142,3 +142,12 @@ failed_saves_preserve_the_previous_file_and_can_be_retried :: proc(t: ^testing.T
 	defer destroy(&broken)
 	testing.expect(t, !broken_ok && len(broken.entries) == 0)
 }
+
+@(test)
+finished_threshold_handles_eof_near_end_and_unknown_duration :: proc(t: ^testing.T) {
+	testing.expect(t, is_finished(10, 1000, eof = true))
+	testing.expect(t, is_finished(950, 1000))
+	testing.expect(t, !is_finished(949.9, 1000))
+	testing.expect(t, !is_finished(500, 0))
+	testing.expect(t, is_finished(-1, 0, eof = true))
+}

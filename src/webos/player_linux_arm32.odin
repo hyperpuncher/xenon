@@ -317,6 +317,7 @@ poll_player :: proc() -> bool {
 	if !feed_track(1) || !feed_track(0) {play_error = "decoder packet feed failed"; return false}
 	frame := sync.atomic_load(&status.frame_ns)
 	if frame >= 0 {
+		watch_position = f64(frame) / 1e9
 		if seek_started_at != 0 {
 			fmt.printf(
 				"player seek first_frame_ms=%d target=%.3f\n",
@@ -324,13 +325,13 @@ poll_player :: proc() -> bool {
 				requested_start,
 			)
 			seek_started_at = 0
+			save_playback_progress()
 		}
 		if temporarily_playing {
 			// A fresh decoder needs one presented frame before restoring pause.
 			if paused {_ = pause(api)}
 			temporarily_playing = false
 		}
-		watch_position = f64(frame) / 1e9
 		next := max(position, watch_position)
 		if next > position {progress_at = sdl.GetTicks()}
 		position = next

@@ -6,6 +6,12 @@ import "core:math"
 import "core:os"
 import "core:strings"
 
+FINISHED_RATIO :: 0.95
+
+is_finished :: proc(position, duration: f64, eof: bool = false) -> bool {
+	return eof || (duration > 0 && position >= duration * FINISHED_RATIO)
+}
+
 Entry :: struct {
 	source:      string,
 	position:    f64,

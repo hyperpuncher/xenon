@@ -76,6 +76,17 @@ public final class ExoPlayerBridge {
 	private int originalDisplayModeId = -1;
 	private float appliedFrameRate = 0f;
 
+	private void snapshotPosition(ExoPlayer p) {
+		long pos = p.getCurrentPosition();
+		long dur = p.getDuration();
+		if (pos >= 0) {
+			snapPositionMs = pos;
+		}
+		if (dur != C.TIME_UNSET && dur > 0) {
+			snapDurationMs = dur;
+		}
+	}
+
 	private final Runnable positionPoller = new Runnable() {
 		@Override
 		public void run() {
@@ -83,14 +94,7 @@ public final class ExoPlayerBridge {
 			if (p == null) {
 				return;
 			}
-			long pos = p.getCurrentPosition();
-			long dur = p.getDuration();
-			if (pos >= 0) {
-				snapPositionMs = pos;
-			}
-			if (dur != C.TIME_UNSET && dur > 0) {
-				snapDurationMs = dur;
-			}
+			snapshotPosition(p);
 			mainHandler.postDelayed(this, 200);
 		}
 	};
@@ -126,14 +130,21 @@ public final class ExoPlayerBridge {
 		mainHandler.post(() -> startOnMain(url, startMs, subUrls, subTitles, subLangs, prefAudio, prefSubs));
 	}
 
+	private void pauseOnMain() {
+		if (player != null) {
+			snapshotPosition(player);
+			player.pause();
+			setFlag(FLAG_PAUSED, true);
+			safeWake();
+		}
+	}
+
 	public void pause() {
-		mainHandler.post(() -> {
-			if (player != null) {
-				player.pause();
-				setFlag(FLAG_PAUSED, true);
-				safeWake();
-			}
-		});
+		if (Looper.myLooper() == Looper.getMainLooper()) {
+			pauseOnMain();
+		} else {
+			mainHandler.post(this::pauseOnMain);
+		}
 	}
 
 	public void resume() {
@@ -152,13 +163,12 @@ public final class ExoPlayerBridge {
 				return;
 			}
 			if (player.getPlayWhenReady()) {
-				player.pause();
-				setFlag(FLAG_PAUSED, true);
+				pauseOnMain();
 			} else {
 				player.play();
 				setFlag(FLAG_PAUSED, false);
+				safeWake();
 			}
-			safeWake();
 		});
 	}
 
@@ -290,19 +300,21 @@ public final class ExoPlayerBridge {
 			@Override
 			public void onPlaybackStateChanged(int playbackState) {
 				Log.i("xenon", "exoplayer state=" + playbackState + " dur=" + p.getDuration());
+				snapshotPosition(p);
 				setFlag(FLAG_BUFFERING, playbackState == Player.STATE_BUFFERING);
 				if (playbackState == Player.STATE_ENDED) {
 					setFlag(FLAG_ENDED, true);
-				}
-				long dur = p.getDuration();
-				if (dur != C.TIME_UNSET && dur > 0) {
-					snapDurationMs = dur;
 				}
 				safeWake();
 			}
 
 			@Override
 			public void onIsPlayingChanged(boolean isPlaying) {
+				snapshotPosition(p);
+				mainHandler.removeCallbacks(positionPoller);
+				if (isPlaying) {
+					mainHandler.postDelayed(positionPoller, 200);
+				}
 				setFlag(FLAG_PAUSED, !p.getPlayWhenReady());
 				safeWake();
 			}
@@ -372,17 +384,13 @@ public final class ExoPlayerBridge {
 		p.setMediaItem(itemBuilder.build(), Math.max(0L, startMs));
 		p.prepare();
 		p.setPlayWhenReady(true);
-		mainHandler.post(positionPoller);
 		safeWake();
 	}
 
 	private void stopOnMain() {
 		mainHandler.removeCallbacks(positionPoller);
 		if (player != null) {
-			long pos = player.getCurrentPosition();
-			if (pos >= 0) {
-				snapPositionMs = pos;
-			}
+			snapshotPosition(player);
 			player.clearVideoSurfaceView(videoSurface);
 			player.release();
 			player = null;

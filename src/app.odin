@@ -107,6 +107,10 @@ run_app :: proc(config_path: string = "") -> bool {
 			ui.notice = ""
 			remote.submit_artwork(false)
 
+			save_playback :: proc(data: rawptr, position: f64, finished: bool) {
+				url := (cast(^string)data)^
+				remote.save_progress(url, position, finished)
+			}
 			res := player.play(
 				{
 					url = media_url,
@@ -114,6 +118,8 @@ run_app :: proc(config_path: string = "") -> bool {
 					start_sec = start_sec,
 					subtitles = ext_subs[:],
 					renderer = renderer,
+					save_progress = save_playback,
+					progress_data = &media_url,
 				},
 			)
 			if res.err != "" {

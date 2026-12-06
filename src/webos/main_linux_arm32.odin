@@ -255,7 +255,7 @@ run :: proc() -> bool {
 		remote.start_library(LIBRARY_CONFIG)
 		library_dirty = true
 	}
-	last_state, last_animation_frame, last_controls_frame, last_progress_save: u64
+	last_state, last_animation_frame, last_controls_frame: u64
 	begun := sdl.GetTicks()
 	state_dirty := true
 	for running && !window_closing && window_visible && sync.atomic_load(&interrupted) == 0 {
@@ -378,10 +378,6 @@ run :: proc() -> bool {
 			remote.submit_artwork()
 			last_animation_frame = sdl.GetTicks()
 			library_dirty = false
-		}
-		if session != nil && sdl.GetTicks() - last_progress_save >= 15000 {
-			save_playback_progress()
-			last_progress_save = sdl.GetTicks()
 		}
 		if (state_dirty || session != nil) && sdl.GetTicks() - last_state >= 250 {
 			write_state(); last_state = sdl.GetTicks(); state_dirty = false

@@ -3,6 +3,7 @@ package player
 
 import ui "../browser"
 import pref "../preferences"
+import "base:runtime"
 import "core:fmt"
 import "core:strconv"
 import "core:strings"
@@ -222,6 +223,60 @@ sync_tracks :: proc(m: ^Exo_Methods) {
 	}
 }
 
+@(private = "file")
+poll_exo_state :: proc(
+	m: ^Exo_Methods,
+	position, duration: ^f64,
+) -> (
+	paused, buffering, ended, has_err: bool,
+	tracks_ver: i64,
+) {
+	snap: [4]android.jlong
+	poll_arg := [1]android.jvalue{{l = m.poll_buf}}
+	m.env->CallVoidMethodA(m.bridge, m.poll_state, raw_data(poll_arg[:]))
+	if !jni_clear_exception(m.env) {
+		m.env->GetLongArrayRegion(m.poll_buf, 0, 4, raw_data(snap[:]))
+	}
+	flags := i64(snap[0])
+	paused = (flags & EXO_FLAG_PAUSED) != 0
+	buffering = (flags & EXO_FLAG_BUFFERING) != 0
+	ended = (flags & EXO_FLAG_ENDED) != 0
+	has_err = (flags & EXO_FLAG_ERROR) != 0
+	if snap[1] >= 0 {position^ = f64(snap[1]) / 1000.0}
+	if snap[2] > 0 {duration^ = f64(snap[2]) / 1000.0}
+	tracks_ver = i64(snap[3])
+	return
+}
+
+@(private = "file")
+Exo_Lifecycle :: struct {
+	m:            ^Exo_Methods,
+	req:          Request,
+	position:     ^f64,
+	duration:     ^f64,
+	backgrounded: ^bool,
+	dirty:        ^bool,
+}
+
+@(private = "file")
+exo_event_watch :: proc "c" (userdata: rawptr, event: ^sdl.Event) -> bool {
+	if userdata == nil || event == nil {return true}
+	state := cast(^Exo_Lifecycle)userdata
+	#partial switch event.type {
+	case .WILL_ENTER_BACKGROUND, .TERMINATING:
+		context = runtime.default_context()
+		_, _, _, _, _ = poll_exo_state(state.m, state.position, state.duration)
+		report_progress(state.req, state.position^, state.duration^)
+		if event.type == .WILL_ENTER_BACKGROUND {state.backgrounded^ = true}
+	case .DID_ENTER_BACKGROUND:
+		state.backgrounded^ = true
+	case .WILL_ENTER_FOREGROUND, .DID_ENTER_FOREGROUND:
+		state.backgrounded^ = false
+		state.dirty^ = true
+	}
+	return true
+}
+
 play_platform :: proc(req: Request) -> Result {
 	if sync.atomic_load(&exo_wake_event) == 0 {
 		sync.atomic_store(&exo_wake_event, sdl.RegisterEvents(1))
@@ -282,20 +337,29 @@ play_platform :: proc(req: Request) -> Result {
 	controls: ui.Player_Controls
 	ui.player_show_controls(&controls, sdl.GetTicks())
 
-	snap: [4]android.jlong
-	poll_arg := [1]android.jvalue{{l = m.poll_buf}}
-
 	last_tracks_ver: i64 = -1
 	last_position: f64 = max(0, req.start_sec)
 	last_duration: f64 = 0
 	last_sec_drawn: i64 = -1
 	last_visible := true
 	last_paused := false
+	was_paused := false
 	last_buffering := true
 	last_spinner_ms: u64
 	backgrounded := false
 	finished := false
 	play_err := ""
+
+	lifecycle := Exo_Lifecycle {
+		m            = &m,
+		req          = req,
+		position     = &last_position,
+		duration     = &last_duration,
+		backgrounded = &backgrounded,
+		dirty        = &controls.dirty,
+	}
+	_ = sdl.AddEventWatch(exo_event_watch, &lifecycle)
+	defer sdl.RemoveEventWatch(exo_event_watch, &lifecycle)
 
 	active := true
 	for active && ui.running {
@@ -305,6 +369,8 @@ play_platform :: proc(req: Request) -> Result {
 			seek_arg := [1]android.jvalue{{j = android.jlong(target * 1000.0)}}
 			m.env->CallVoidMethodA(m.bridge, m.seek_to, raw_data(seek_arg[:]))
 			_ = jni_clear_exception(m.env)
+			last_position = target
+			report_progress(req, last_position, last_duration)
 			controls.dirty = true
 		}
 
@@ -323,18 +389,15 @@ play_platform :: proc(req: Request) -> Result {
 			controls.dirty = true
 		}
 
-		m.env->CallVoidMethodA(m.bridge, m.poll_state, raw_data(poll_arg[:]))
-		if !jni_clear_exception(m.env) {
-			m.env->GetLongArrayRegion(m.poll_buf, 0, 4, raw_data(snap[:]))
+		paused, buffering, ended, has_err, tracks_ver := poll_exo_state(
+			&m,
+			&last_position,
+			&last_duration,
+		)
+		if paused && !was_paused {
+			report_progress(req, last_position, last_duration)
 		}
-		flags := i64(snap[0])
-		paused := (flags & EXO_FLAG_PAUSED) != 0
-		buffering := (flags & EXO_FLAG_BUFFERING) != 0
-		ended := (flags & EXO_FLAG_ENDED) != 0
-		has_err := (flags & EXO_FLAG_ERROR) != 0
-		if snap[1] >= 0 {last_position = f64(snap[1]) / 1000.0}
-		if snap[2] > 0 {last_duration = f64(snap[2]) / 1000.0}
-		tracks_ver := i64(snap[3])
+		was_paused = paused
 
 		if tracks_ver != last_tracks_ver {
 			last_tracks_ver = tracks_ver
@@ -408,18 +471,13 @@ play_platform :: proc(req: Request) -> Result {
 
 		event: sdl.Event
 		if !sdl.WaitEventTimeout(&event, wait_ms) {continue}
+		// Refresh live playback position before handling input (seek or Back exit).
+		_, _, _, _, _ = poll_exo_state(&m, &last_position, &last_duration)
 		for {
 			#partial switch event.type {
 			case .QUIT, .TERMINATING:
 				ui.running = false
 				active = false
-			case .WILL_ENTER_BACKGROUND, .DID_ENTER_BACKGROUND:
-				backgrounded = true
-				m.env->CallVoidMethod(m.bridge, m.pause)
-				_ = jni_clear_exception(m.env)
-			case .WILL_ENTER_FOREGROUND, .DID_ENTER_FOREGROUND:
-				backgrounded = false
-				controls.dirty = true
 			case .WINDOW_EXPOSED,
 			     .WINDOW_SHOWN,
 			     .WINDOW_RESTORED,
@@ -478,8 +536,8 @@ play_platform :: proc(req: Request) -> Result {
 		}
 	}
 
-	if !finished && last_duration > 0 && last_position >= last_duration * 0.95 {
-		finished = true
+	if !finished && play_err == "" {
+		_, _, _, _, _ = poll_exo_state(&m, &last_position, &last_duration)
 	}
 	return Result {
 		position = last_position,

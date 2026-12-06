@@ -769,6 +769,7 @@ play_platform :: proc(req: Request) -> Result {
 			if target, due := ui.player_take_due_seek(&controls, now); due {
 				if mpv_cmd(mpv, "seek", fmt.ctprintf("%.3f", target), "absolute") >= 0 {
 					res.position = target
+					report_progress(req, res.position, res.duration)
 				}
 			}
 		}
@@ -892,8 +893,10 @@ handle_mpv_event :: proc(
 				next := (cast(^c.int)prop.data)^ != 0
 				if next != paused^ {
 					paused^ = next
-					if next &&
-					   !suppress_pause_osd {ui.player_show_controls(controls, sdl.GetTicks())}
+					if next && !suppress_pause_osd {
+						ui.player_show_controls(controls, sdl.GetTicks())
+						report_progress(req, res.position, res.duration)
+					}
 					controls.dirty = true
 				}
 			}
@@ -1123,6 +1126,7 @@ play_embedded :: proc(mpv: ^MPV_Handle, req: Request, url_cstr: cstring) -> Resu
 			if target, due := ui.player_take_due_seek(&controls, now); due {
 				if mpv_cmd(mpv, "seek", fmt.ctprintf("%.3f", target), "absolute") >= 0 {
 					res.position = target
+					report_progress(req, res.position, res.duration)
 				}
 			}
 		}
