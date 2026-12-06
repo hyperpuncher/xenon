@@ -6,6 +6,7 @@ import "core:math"
 import "core:os"
 import "core:strings"
 
+MIN_RESUME_SEC :: 30.0
 FINISHED_RATIO :: 0.95
 
 is_finished :: proc(position, duration: f64, eof: bool = false) -> bool {
@@ -46,9 +47,19 @@ record :: proc(
 	if source == "" ||
 	   played_at < 0 ||
 	   (!finished && (position < 0 || math.is_nan(position) || math.is_inf(position))) {return}
+	under_min := !finished && position < MIN_RESUME_SEC
 	position := finished ? 0 : position
 	for &entry, i in store.entries {
 		if entry.source != source {continue}
+		if under_min {
+			// Rewinding an in-progress item to the start resets it; already-watched items stay watched.
+			if entry.position > 0 {
+				delete(entry.source)
+				unordered_remove(&store.entries, i)
+				store.dirty = true
+			}
+			return
+		}
 		latest := max(entry.last_played, played_at)
 		if entry.position == position && entry.last_played == latest {return}
 		if position == 0 && latest == 0 {
@@ -60,7 +71,7 @@ record :: proc(
 		store.dirty = true
 		return
 	}
-	if position > 0 || played_at > 0 {
+	if !under_min && (position > 0 || played_at > 0) {
 		append(&store.entries, Entry{strings.clone(source), position, played_at})
 		store.dirty = true
 	}
@@ -81,7 +92,16 @@ load :: proc(path: string) -> (store: Store, ok: bool) {
 		}
 		return {}, false
 	}
-	for entry in entries {record(&store, entry.source, entry.position, played_at = entry.last_played)}
+	for entry in entries {
+		watched := entry.position == 0 && entry.last_played > 0
+		record(
+			&store,
+			entry.source,
+			entry.position,
+			finished = watched,
+			played_at = entry.last_played,
+		)
+	}
 	store.dirty = false
 	return store, true
 }

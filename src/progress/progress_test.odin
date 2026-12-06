@@ -52,12 +52,12 @@ completed_playback_keeps_history_across_restart_without_a_resume_prompt :: proc(
 	defer destroy(&store)
 	movie := "nfs://server/media/movie.mkv?version=4.2"
 	episode := "nfs://server/media/tv/show/Season%201/episode.mkv?version=4.2"
-	record(&store, movie, 10, played_at = 100)
-	record(&store, episode, 20, played_at = 200)
-	record(&store, "nfs://server/media/tv/show2/episode.mkv?version=4.2", 30, played_at = 900)
-	record(&store, "nfs://other/media/tv/show/episode.mkv", 30, played_at = 800)
+	record(&store, movie, 45, played_at = 100)
+	record(&store, episode, 60, played_at = 200)
+	record(&store, "nfs://server/media/tv/show2/episode.mkv?version=4.2", 90, played_at = 900)
+	record(&store, "nfs://other/media/tv/show/episode.mkv", 90, played_at = 800)
 	record(&store, episode, 80, finished = true, played_at = 300)
-	record(&store, movie, 0)
+	record(&store, movie, 0, finished = true)
 	assert(save(&store, path))
 	loaded, ok := load(path)
 	defer destroy(&loaded)
@@ -92,8 +92,8 @@ invalid_positions_do_not_replace_saved_progress :: proc(t: ^testing.T) {
 	record(&store, "", 50)
 	testing.expect_value(t, get(&store, "movie"), 90)
 	testing.expect(t, !store.dirty && len(store.entries) == 1)
-	record(&store, "movie", 25)
-	testing.expect_value(t, get(&store, "movie"), 25)
+	record(&store, "movie", 45)
+	testing.expect_value(t, get(&store, "movie"), 45)
 	testing.expect_value(t, len(store.entries), 1)
 }
 
@@ -150,4 +150,39 @@ finished_threshold_handles_eof_near_end_and_unknown_duration :: proc(t: ^testing
 	testing.expect(t, !is_finished(949.9, 1000))
 	testing.expect(t, !is_finished(500, 0))
 	testing.expect(t, is_finished(-1, 0, eof = true))
+}
+
+@(test)
+short_playback_under_min_resume_does_not_mark_in_progress_and_resets_rewound_items :: proc(
+	t: ^testing.T,
+) {
+	store: Store
+	defer destroy(&store)
+
+	// Unwatched item exited at 4s stays unwatched and does not dirty the store.
+	record(&store, "fresh", 4, played_at = 100)
+	testing.expect(t, !store.dirty && len(store.entries) == 0)
+	testing.expect_value(t, get(&store, "fresh"), 0)
+	testing.expect_value(t, last_played(&store, "fresh"), 0)
+
+	// Watched item accidentally opened and exited at 4s stays watched with original history.
+	record(&store, "watched", 0, finished = true, played_at = 200)
+	store.dirty = false
+	record(&store, "watched", 4, played_at = 300)
+	testing.expect(t, !store.dirty)
+	testing.expect_value(t, get(&store, "watched"), 0)
+	testing.expect_value(t, last_played(&store, "watched"), 200)
+
+	// In-progress item rewound to 4s resets to unwatched instead of falsely marking watched.
+	record(&store, "in_progress", 600, played_at = 400)
+	store.dirty = false
+	record(&store, "in_progress", 4, played_at = 500)
+	testing.expect(t, store.dirty)
+	testing.expect_value(t, get(&store, "in_progress"), 0)
+	testing.expect_value(t, last_played(&store, "in_progress"), 0)
+
+	// Short clip that reaches EOF still marks watched.
+	record(&store, "short_clip", 12, finished = true, played_at = 600)
+	testing.expect_value(t, get(&store, "short_clip"), 0)
+	testing.expect_value(t, last_played(&store, "short_clip"), 600)
 }

@@ -51,12 +51,13 @@ saved_last_played :: proc(item: library.Item) -> i64 {
 save_progress :: proc(url: string, position: f64, finished: bool) -> bool {
 	if watch_path == "" || url == "" {return false}
 	played_at: i64
-	if finished || (position >= 0 && position != progress.get(&watch_store, url)) {
+	if finished ||
+	   (position >= progress.MIN_RESUME_SEC && position != progress.get(&watch_store, url)) {
 		played_at = time.to_unix_nanoseconds(time.now())
 	}
 	progress.record(&watch_store, url, position, finished, played_at)
 	reordered :=
-		played_at > 0 &&
+		watch_store.dirty &&
 		ui.preferences.sort == .Last_Played &&
 		ui.series_index < 0 &&
 		len(ui.visible) > 0
