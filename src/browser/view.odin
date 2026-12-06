@@ -537,10 +537,10 @@ render_commands :: proc(
 ) -> bool {
 	if layout_failed {return false}
 	commands := input
-	clips: [dynamic]sdl.Rect
-	defer delete(clips)
+	clips: [16]sdl.Rect
+	clips[0] = {0, 0, 1920, 1080}
+	clip_depth := 1
 	defer sdl.SetRenderClipRect(renderer, nil)
-	append(&clips, sdl.Rect{0, 0, 1920, 1080})
 	for i in 0 ..< commands.length {
 		cmd := clay.RenderCommandArray_Get(&commands, i)
 		box := cmd.boundingBox
@@ -596,7 +596,7 @@ render_commands :: proc(
 		case .Text:
 			data := cmd.renderData.text
 			font := fonts[data.fontId]
-			clip := clips[len(clips) - 1]
+			clip := clips[clip_depth - 1]
 			raw := string(data.stringContents.chars[:data.stringContents.length])
 			display, owned := fit_clipped_text(font, raw, rect.w, clip.x + clip.w - i32(rect.x))
 			defer if owned {delete(display)}
@@ -611,12 +611,15 @@ render_commands :: proc(
 		case .ScissorStart:
 			clip: sdl.Rect
 			next := sdl.Rect{i32(rect.x), i32(rect.y), i32(rect.w), i32(rect.h)}
-			_ = sdl.GetRectIntersection(clips[len(clips) - 1], next, &clip)
-			append(&clips, clip)
+			_ = sdl.GetRectIntersection(clips[clip_depth - 1], next, &clip)
+			if clip_depth >= len(clips) {return false}
+			clips[clip_depth] = clip
+			clip_depth += 1
 			if !sdl.SetRenderClipRect(renderer, &clip) {return false}
 		case .ScissorEnd:
-			resize(&clips, len(clips) - 1)
-			if !sdl.SetRenderClipRect(renderer, &clips[len(clips) - 1]) {return false}
+			if clip_depth <= 1 {return false}
+			clip_depth -= 1
+			if !sdl.SetRenderClipRect(renderer, &clips[clip_depth - 1]) {return false}
 		case .Custom:
 			if cmd.renderData.custom.customData == &backdrop_cutout_marker &&
 			   !draw_backdrop_cutout(

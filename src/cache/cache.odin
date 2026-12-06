@@ -97,16 +97,39 @@ digest :: proc(data: []u8) -> [16]u8 {
 }
 
 file_key :: proc(s: ^Store, path: string, version: Version) -> [16]u8 {
+	buf: [512]u8
+	if len(s.source) + len(path) + 64 <= len(buf) {
+		key := fmt.bprintf(
+			buf[:],
+			"%s\x00%s\x00%d\x00%d",
+			s.source,
+			path,
+			version.size,
+			version.modified_ns,
+		)
+		return digest(transmute([]u8)key)
+	}
 	key := fmt.aprintf("%s\x00%s\x00%d\x00%d", s.source, path, version.size, version.modified_ns)
 	defer delete(key)
 	return digest(transmute([]u8)key)
 }
 
-remove_entry :: proc(s: ^Store, key: [16]u8) -> bool {
+@(private = "file")
+entry_cpath :: proc(buf: []u8, directory: string, key: [16]u8) -> (path: cstring, owned: bool) {
 	key := key
-	path := fmt.aprintf("%s/%02x.bin", s.directory, string(key[:]))
-	defer delete(path)
-	if err := os.remove(path); err != nil && err != .Not_Exist {return false}
+	if len(directory) + 38 <= len(buf) {
+		formatted := fmt.bprintf(buf[:len(buf) - 1], "%s/%02x.bin", directory, string(key[:]))
+		buf[len(formatted)] = 0
+		return cstring(&buf[0]), false
+	}
+	return fmt.caprintf("%s/%02x.bin", directory, string(key[:])), true
+}
+
+remove_entry :: proc(s: ^Store, key: [16]u8) -> bool {
+	buf: [512]u8
+	cpath, owned := entry_cpath(buf[:], s.directory, key)
+	defer if owned {delete(cpath)}
+	if err := os.remove(string(cpath)); err != nil && err != .Not_Exist {return false}
 	s.bytes -= s.entries[key].size
 	delete_key(&s.entries, key)
 	return true
@@ -127,8 +150,9 @@ get :: proc(s: ^Store, path: string, version: Version) -> ([]u8, bool) {
 	sync.mutex_guard(&s.mutex)
 	entry, found := s.entries[key]
 	if !found {return nil, false}
-	fullpath := fmt.caprintf("%s/%02x.bin", s.directory, string(key[:]))
-	defer delete(fullpath)
+	buf: [512]u8
+	fullpath, owned := entry_cpath(buf[:], s.directory, key)
+	defer if owned {delete(fullpath)}
 	file, err := os.open(string(fullpath))
 	if err != nil {_ = remove_entry(s, key); return nil, false}
 	defer os.close(file)
@@ -167,8 +191,10 @@ put :: proc(s: ^Store, path: string, version: Version, data: []u8, replace: bool
 	sync.mutex_guard(&s.mutex)
 	previous, exists := s.entries[key]
 	if exists && !replace {return true}
-	fullpath := fmt.aprintf("%s/%02x.bin", s.directory, string(key[:]))
-	defer delete(fullpath)
+	buf: [512]u8
+	cpath, owned := entry_cpath(buf[:], s.directory, key)
+	defer if owned {delete(cpath)}
+	fullpath := string(cpath)
 	if exists && previous.size == size {
 		if file, open_err := os.open(fullpath); open_err == nil {
 			header: [HEADER_SIZE]u8

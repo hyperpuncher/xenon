@@ -1,7 +1,6 @@
 package nfs
 
 import "core:c"
-import "core:fmt"
 import "core:net"
 import "core:strings"
 
@@ -84,19 +83,20 @@ read_all :: proc(
 }
 
 // Escape each path component, preserving separators and the export's options.
-file_url :: proc(base, path: string) -> string {
+file_url :: proc(base, path: string, allocator := context.allocator) -> string {
 	root, query := base, ""
 	if index := strings.index_byte(base, '?');
 	   index >= 0 {root, query = base[:index], base[index:]}
 	path := path
-	encoded: strings.Builder
+	encoded := strings.builder_make(0, len(base) + len(path) + 16, allocator)
+	strings.write_string(&encoded, strings.trim_right(root, "/"))
 	for part in strings.split_iterator(&path, "/") {
 		if part == "" {continue}
 		strings.write_byte(&encoded, '/')
-		segment := net.percent_encode(part)
+		segment := net.percent_encode(part, allocator)
 		strings.write_string(&encoded, segment)
-		delete(segment)
+		delete(segment, allocator)
 	}
-	defer strings.builder_destroy(&encoded)
-	return fmt.aprintf("%s%s%s", strings.trim_right(root, "/"), strings.to_string(encoded), query)
+	strings.write_string(&encoded, query)
+	return strings.to_string(encoded)
 }

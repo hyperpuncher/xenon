@@ -2,6 +2,7 @@ package remote
 
 import ui "../browser"
 import "../library"
+import "../nfs"
 import "../progress"
 import "core:fmt"
 import "core:strings"
@@ -24,19 +25,22 @@ start_progress :: proc() {
 }
 
 saved_position :: proc(path: string) -> f64 {
-	url := media_url(path)
-	defer delete(url)
+	if len(watch_store.entries) == 0 {return 0}
+	url := nfs.file_url(library_config.export_url, path, context.temp_allocator)
 	return progress.get(&watch_store, url)
 }
 
 saved_last_played :: proc(item: library.Item) -> i64 {
+	if len(watch_store.entries) == 0 {return 0}
 	path := item.media_path
 	series := item.kind == .Series
-	if series {path = strings.concatenate({strings.trim_right(item.directory, "/"), "/"})}
-	defer if series {delete(path)}
-	url := media_url(path)
-	defer delete(url)
-	prefix := url
+	if series {
+		path = strings.concatenate(
+			{strings.trim_right(item.directory, "/"), "/"},
+			context.temp_allocator,
+		)
+	}
+	prefix := nfs.file_url(library_config.export_url, path, context.temp_allocator)
 	if series {
 		if query := strings.index_byte(prefix, '?'); query >= 0 {prefix = prefix[:query]}
 	}
