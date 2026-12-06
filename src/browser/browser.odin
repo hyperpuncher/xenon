@@ -50,9 +50,7 @@ refresh_items :: proc(keep := -1) {
 	}
 	if series_index >= 0 {
 		slice.sort_by(visible[:], proc(a, b: int) -> bool {
-			x, y := catalog.items[a], catalog.items[b]
-			if x.season != y.season {return x.season < y.season}
-			return x.episode < y.episode
+			return later_episode(catalog.items[b], catalog.items[a])
 		})
 	} else {sort_visible()}
 	selected = clamp(selected, 0, max(0, len(visible) - 1))

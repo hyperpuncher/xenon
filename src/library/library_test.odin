@@ -61,6 +61,50 @@ episode_numbers_and_series_year_come_from_nfo :: proc(t: ^testing.T) {
 }
 
 @(test)
+multi_episode_nfo_combines_adjacent_episode_details :: proc(t: ^testing.T) {
+	nfo := `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<episodedetails>
+  <title>eps2.0_unm4sk-pt1.tc</title>
+  <season>2</season>
+  <episode>1</episode>
+  <aired>2016-07-13</aired>
+  <plot>First part plot.</plot>
+  <fileinfo><streamdetails><video><width>1920</width><height>1080</height></video></streamdetails></fileinfo>
+</episodedetails>
+<episodedetails>
+  <title>eps2.0_unm4sk-pt2.tc</title>
+  <season>2</season>
+  <episode>2</episode>
+  <aired>2016-07-13</aired>
+  <plot>Second part plot.</plot>
+</episodedetails>
+`
+	item, ok := parse_nfo(nfo)
+	defer destroy_item(item)
+	testing.expect(t, ok)
+	testing.expect_value(t, item.kind, Kind.Episode)
+	testing.expect_value(t, item.season, 2)
+	testing.expect_value(t, item.episode, 1)
+	testing.expect_value(t, item.episode_end, 2)
+	testing.expect_value(t, item.title, "eps2.0_unm4sk-pt1.tc / eps2.0_unm4sk-pt2.tc")
+	testing.expect_value(t, item.plot, "First part plot.")
+	testing.expect_value(t, item.year, "2016")
+	testing.expect_value(t, item.quality, "FHD")
+
+	bad, bad_ok := parse_nfo(
+		"<episodedetails><title>A</title></episodedetails>garbage<episodedetails><title>B</title></episodedetails>",
+	)
+	defer destroy_item(bad)
+	testing.expect(t, !bad_ok)
+
+	mixed, mixed_ok := parse_nfo(
+		"<episodedetails><title>A</title></episodedetails><movie><title>B</title></movie>",
+	)
+	defer destroy_item(mixed)
+	testing.expect(t, !mixed_ok)
+}
+
+@(test)
 combination_nfo_ignores_trailing_urls :: proc(t: ^testing.T) {
 	movie_nfo := "<movie><title>Arrival</title><year>2016</year></movie>\nhttps://www.imdb.com/title/tt2543164/\n"
 	item, ok := parse_nfo(movie_nfo)

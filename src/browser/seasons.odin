@@ -26,7 +26,21 @@ collect_seasons :: proc() {
 }
 
 later_episode :: proc(a, b: library.Item) -> bool {
-	return a.season != b.season ? a.season > b.season : a.episode > b.episode
+	if a.season != b.season {return a.season > b.season}
+	if a.episode != b.episode {return a.episode > b.episode}
+	return a.episode_end > b.episode_end
+}
+
+episode_label :: proc(episode: library.Item) -> string {
+	if episode.episode_end > episode.episode {
+		return fmt.tprintf(
+			"S%02d E%02d-E%02d",
+			episode.season,
+			episode.episode,
+			episode.episode_end,
+		)
+	}
+	return fmt.tprintf("S%02d E%02d", episode.season, episode.episode)
 }
 
 last_played_episode :: proc() -> (best: int, ok: bool) {
@@ -55,8 +69,14 @@ choose_season :: proc(value: int) {
 }
 
 count_label :: proc() -> string {
-	if series_index >=
-	   0 {return fmt.tprintf("%d %s", len(visible), len(visible) == 1 ? "episode" : "episodes")}
+	if series_index >= 0 {
+		total := 0
+		for index in visible {
+			item := catalog.items[index]
+			total += item.episode_end > item.episode ? item.episode_end - item.episode + 1 : 1
+		}
+		return fmt.tprintf("%d %s", total, total == 1 ? "episode" : "episodes")
+	}
 	return fmt.tprintf("%d titles", len(visible))
 }
 

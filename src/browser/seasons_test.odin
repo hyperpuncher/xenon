@@ -375,3 +375,44 @@ episodes_can_navigate_up_to_tabs_and_settings :: proc(t: ^testing.T) {
 	testing.expect_value(t, tab, library.Kind.Movie)
 	testing.expect_value(t, focus, Focus.Tabs)
 }
+
+@(test)
+multi_episode_items_format_range_and_count_all_episodes :: proc(t: ^testing.T) {
+	defer {
+		delete(catalog.items); catalog = {}
+		delete(visible); visible = nil
+		delete(seasons); seasons = nil
+		selected = 0; series_index = -1
+		season = -1
+		tab = .Movie; detail = false; focus = .Grid; running = true
+	}
+	append(&catalog.items, {kind = .Series, title = "Mr. Robot", directory = "/tv/Mr. Robot"})
+	append(
+		&catalog.items,
+		{
+			kind = .Episode,
+			title = "eps2.0_unm4sk-pt1.tc / eps2.0_unm4sk-pt2.tc",
+			directory = "/tv/Mr. Robot/Season 2",
+			season = 2,
+			episode = 1,
+			episode_end = 2,
+		},
+	)
+	append(
+		&catalog.items,
+		{
+			kind = .Episode,
+			title = "eps2.1_k3rnel-pan1c.ksd",
+			directory = "/tv/Mr. Robot/Season 2",
+			season = 2,
+			episode = 3,
+		},
+	)
+	testing.expect_value(t, episode_label(catalog.items[1]), "S02 E01-E02")
+	testing.expect_value(t, episode_label(catalog.items[2]), "S02 E03")
+	tab = .Series
+	refresh_items()
+	activate()
+	testing.expect_value(t, len(visible), 2)
+	testing.expect_value(t, count_label(), "3 episodes")
+}

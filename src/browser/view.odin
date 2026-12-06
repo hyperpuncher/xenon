@@ -429,12 +429,7 @@ layout :: proc(renderer: ^sdl.Renderer) {
 								clip = {horizontal = true},
 							},
 							) {
-								label(
-									fmt.tprintf("S%02d E%02d", episode.season, episode.episode),
-									0,
-									MUTED,
-									.None,
-								)
+								label(episode_label(episode), 0, MUTED, .None)
 								label(episode.title, 0, i == selected ? TEXT : MUTED, .None)
 							}
 						}
