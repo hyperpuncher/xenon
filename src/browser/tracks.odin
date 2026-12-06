@@ -1,21 +1,26 @@
 package browser
 
 import clay "../../vendor/clay"
+import "core:c"
 import "core:fmt"
+import "core:math"
 import "core:strings"
 import sdl "vendor:sdl3"
+import ttf "vendor:sdl3/ttf"
 
 Track_Option :: struct {
 	stream:    i32,
 	label:     string,
 	supported: bool,
+	badge:     string,
 }
 Track_Menu :: struct {
-	options:                            [dynamic]Track_Option, // owns labels
+	options:                            [dynamic]Track_Option, // owns labels and badges
 	selected:                           i32,
 	request:                            Maybe(i32),
 	row, scroll:                        int,
 	off:                                bool,
+	panel_width, panel_scale:           f32,
 	title, panel_id, row_id, button_id: string,
 }
 subtitle_menu := Track_Menu {
@@ -37,11 +42,53 @@ audio_menu := Track_Menu {
 active_track_menu: ^Track_Menu
 
 TRACK_ROWS :: 5
-TRACK_PANEL_WIDTH :: 480 // 1/4 of 1920 logical width.
-TRACK_LANG_WIDTH :: 58
+TRACK_PANEL_MIN_WIDTH :: 320
+TRACK_PANEL_MAX_WIDTH :: 720
+TRACK_PANEL_PAD :: 10
+TRACK_ROW_PAD_X :: 14
+TRACK_ROW_GAP :: 14
 TRACK_CHECK_WIDTH :: 24
-TRACK_TITLE_WIDTH :: TRACK_PANEL_WIDTH - 20 - 28 - TRACK_LANG_WIDTH - TRACK_CHECK_WIDTH - 24
+TRACK_BADGE_PAD_X :: 10
 TRACK_SURFACE :: clay.Color{24, 24, 24, 216}
+TRACK_BADGE_SURFACE :: clay.Color{255, 255, 255, 18}
+TRACK_BADGE_FOCUS :: clay.Color{255, 255, 255, 34}
+
+@(private = "file")
+track_text_width :: proc(text: string) -> f32 {
+	if text == "" || fonts[0] == nil || font_scale <= 0 {return 0}
+	w: c.int
+	if !ttf.GetStringSize(fonts[0], raw_data(text), c.size_t(len(text)), &w, nil) {return 0}
+	return math.ceil(f32(w) / font_scale)
+}
+
+// Compute a stable width across every track in the menu so scrolling never shifts the panel.
+@(private = "file")
+track_panel_width :: proc(menu: ^Track_Menu) -> f32 {
+	if menu.panel_width > 0 && menu.panel_scale == font_scale {return menu.panel_width}
+	dot_w := track_text_width("•") + 16
+	max_label: f32 = menu.off ? track_text_width("Off") : 0
+	max_badge: f32 = 0
+	for option in menu.options {
+		w: f32 = 0
+		rest := option.label
+		first := true
+		for part in strings.split_iterator(&rest, " • ") {
+			if !first {w += dot_w}
+			first = false
+			w += track_text_width(part)
+		}
+		max_label = max(max_label, w)
+		if option.badge != "" {
+			max_badge = max(max_badge, track_text_width(option.badge) + 2 * TRACK_BADGE_PAD_X)
+		}
+	}
+	chrome: f32 =
+		2 * TRACK_PANEL_PAD + 2 * TRACK_ROW_PAD_X + TRACK_CHECK_WIDTH + TRACK_ROW_GAP + 16
+	if max_badge > 0 {chrome += max_badge + TRACK_ROW_GAP + 4}
+	menu.panel_width = clamp(max_label + chrome, TRACK_PANEL_MIN_WIDTH, TRACK_PANEL_MAX_WIDTH)
+	menu.panel_scale = font_scale
+	return menu.panel_width
+}
 
 track_total :: proc(menu: ^Track_Menu) -> int {return len(menu.options) + int(menu.off)}
 
@@ -64,15 +111,20 @@ track_selected :: proc(menu: ^Track_Menu, row: int) -> bool {
 }
 
 clear_track_menu :: proc(menu: ^Track_Menu) {
-	for option in menu.options {delete(option.label)}
+	for option in menu.options {
+		delete(option.label)
+		delete(option.badge)
+	}
 	delete(menu.options); menu.options = nil
 	menu.selected, menu.request, menu.row, menu.scroll = -1, nil, 0, 0
+	menu.panel_width, menu.panel_scale = 0, 0
 	if active_track_menu == menu {active_track_menu = nil}
 }
 
 open_track_menu :: proc(menu: ^Track_Menu) {
 	if len(menu.options) == 0 {return}
 	active_track_menu, menu.row, menu.scroll = menu, 0, 0
+	menu.panel_width = 0
 	for option, i in menu.options {if option.stream == menu.selected {menu.row = i + int(menu.off)}}
 	track_sync_scroll(menu)
 }
@@ -152,10 +204,11 @@ track_wheel :: proc(event: sdl.MouseWheelEvent) {
 track_layout :: proc(renderer: ^sdl.Renderer) {
 	if menu := active_track_menu; menu != nil {
 		total := track_total(menu)
+		panel_width := track_panel_width(menu)
 		if clay.UI(clay.ID(menu.panel_id))(
 		{
 			layout = {
-				sizing = {clay.SizingFixed(TRACK_PANEL_WIDTH), clay.SizingFit()},
+				sizing = {clay.SizingFixed(panel_width), clay.SizingFit()},
 				padding = clay.PaddingAll(10),
 				childGap = 2,
 				layoutDirection = .TopToBottom,
@@ -185,26 +238,29 @@ track_layout :: proc(renderer: ^sdl.Renderer) {
 				label(fmt.tprintf("%d / %d", menu.row + 1, total), 0, MUTED, .None)
 			}
 			start := track_first(menu)
+			row_inner := panel_width - 2 * TRACK_PANEL_PAD - 2 * TRACK_ROW_PAD_X
 			for row in start ..< min(start + TRACK_ROWS, total) {
-				lang, title, enabled := "—", "Off", true
+				text, badge, enabled := "Off", "", true
 				if !(menu.off && row == 0) {
 					option := menu.options[row - int(menu.off)]
-					enabled = option.supported
-					if sep := strings.index(option.label, " • "); sep > 0 && sep <= 4 {
-						lang = option.label[:sep]
-						title = option.label[sep + len(" • "):]
-					} else {
-						lang, title = "", option.label
-					}
+					text, badge, enabled = option.label, option.badge, option.supported
 				}
+				badge_w := badge != "" ? track_text_width(badge) + 2 * TRACK_BADGE_PAD_X : 0
+				title_w := max(
+					f32(0),
+					row_inner -
+					TRACK_CHECK_WIDTH -
+					TRACK_ROW_GAP -
+					(badge_w > 0 ? badge_w + TRACK_ROW_GAP : 0),
+				)
 				hovered := clay.PointerOver(clay.ID(menu.row_id, u32(row)))
 				focused := enabled && (row == menu.row || hovered)
 				if clay.UI(clay.ID(menu.row_id, u32(row)))(
 				{
 					layout = {
 						sizing = {clay.SizingGrow(), clay.SizingFixed(52)},
-						padding = {14, 14, 0, 0},
-						childGap = 12,
+						padding = {TRACK_ROW_PAD_X, TRACK_ROW_PAD_X, 0, 0},
+						childGap = TRACK_ROW_GAP,
 						childAlignment = {y = .Center},
 					},
 					backgroundColor = focused ? FOCUS : clay.Color{},
@@ -213,14 +269,9 @@ track_layout :: proc(renderer: ^sdl.Renderer) {
 				},
 				) {
 					if clay.UI()(
-					{layout = {sizing = {clay.SizingFixed(TRACK_LANG_WIDTH), clay.SizingFit()}}},
-					) {
-						if lang != "" {label(lang, 0, focused ? TEXT : MUTED, .None)}
-					}
-					if clay.UI()(
 					{
 						layout = {
-							sizing = {clay.SizingFixed(TRACK_TITLE_WIDTH), clay.SizingFit()},
+							sizing = {clay.SizingFixed(title_w), clay.SizingFit()},
 							childGap = 8,
 							childAlignment = {y = .Center},
 						},
@@ -228,17 +279,40 @@ track_layout :: proc(renderer: ^sdl.Renderer) {
 					},
 					) {
 						first := true
-						rest := title
+						rest := text
 						for part in strings.split_iterator(&rest, " • ") {
 							if !first {label("•", 0, MUTED, .None)}
+							color := !enabled ? MUTED : (first || focused ? TEXT : MUTED)
 							first = false
-							label(part, 0, enabled ? TEXT : MUTED, .None)
+							label(part, 0, color, .None)
+						}
+					}
+					if badge != "" {
+						if clay.UI(clay.ID("track-badge", u32(row)))(
+						{
+							layout = {
+								sizing = {clay.SizingFixed(badge_w), clay.SizingFit()},
+								padding = {TRACK_BADGE_PAD_X, TRACK_BADGE_PAD_X, 4, 4},
+								childAlignment = {x = .Center, y = .Center},
+							},
+							backgroundColor = focused ? TRACK_BADGE_FOCUS : TRACK_BADGE_SURFACE,
+							cornerRadius = clay.CornerRadiusAll(8),
+						},
+						) {
+							label(badge, 0, focused && enabled ? TEXT : MUTED, .None)
 						}
 					}
 					if track_selected(menu, row) {
-						tinted_icon(renderer, .Check, TEXT, 24)
+						tinted_icon(renderer, .Check, TEXT, TRACK_CHECK_WIDTH)
 					} else if clay.UI()(
-					{layout = {sizing = {clay.SizingFixed(24), clay.SizingFixed(24)}}},
+					{
+						layout = {
+							sizing = {
+								clay.SizingFixed(TRACK_CHECK_WIDTH),
+								clay.SizingFixed(TRACK_CHECK_WIDTH),
+							},
+						},
+					},
 					) {}
 				}
 			}

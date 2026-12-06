@@ -7,17 +7,26 @@ import pref "../preferences"
 poll_audio :: proc() {
 	if len(ui.audio_menu.options) > 0 {return}
 	for track in session.info.audio_tracks {
-		label := pref.audio_label(
+		label, badge := pref.audio_label(
 			{
 				language = track.language,
 				codec = track.codec,
 				title = track.title,
 				channels = int(track.channels),
+				track_num = len(ui.audio_menu.options) + 1,
 				original = track.original,
 				supported = track.supported,
 			},
 		)
-		append(&ui.audio_menu.options, ui.Track_Option{track.index, label, track.supported})
+		append(
+			&ui.audio_menu.options,
+			ui.Track_Option {
+				stream = track.index,
+				label = label,
+				badge = badge,
+				supported = track.supported,
+			},
+		)
 	}
 	ui.audio_menu.selected = session.info.audio_stream
 	controls.dirty = true

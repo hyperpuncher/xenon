@@ -182,127 +182,141 @@ audio_ranking_prioritizes_original_and_demotes_dubs_and_commentary :: proc(t: ^t
 
 @(test)
 track_labels_format_codecs_channels_and_strip_redundant_language :: proc(t: ^testing.T) {
-	cases := [?]struct {
-		got, want: string,
-	} {
-		{
-			audio_label(
-				{
-					language = "rus",
-					codec = "ac3",
-					channels = 6,
-					title = "RUS (Дубляж)",
-					supported = true,
-				},
-			),
-			"RUS • AC3 5.1 • Дубляж",
-		},
-		{
-			audio_label(
-				{language = "ita", codec = "flac", channels = 2, title = "ITA", supported = true},
-			),
-			"ITA • FLAC 2.0",
-		},
-		{
-			audio_label(
-				{
-					language = "",
-					codec = "ac3",
-					channels = 2,
-					title = "RUS (Мудров)",
-					supported = true,
-				},
-			),
-			"UND • AC3 2.0 • RUS (Мудров)",
-		},
-		{
-			audio_label(
-				{
-					language = "en",
-					codec = "audio/eac3",
-					channels = 6,
-					original = true,
-					supported = true,
-				},
-			),
-			"ENG • EAC3 5.1 • Original",
-		},
-		{
-			audio_label({language = "eng", codec = "truehd", channels = 8, supported = false}),
-			"ENG • TrueHD 7.1 • Not supported",
-		},
-		{
-			subtitle_label(
-				{
-					language = "eng",
-					codec = "hdmv_pgs_subtitle",
-					title = "English (SDH)",
-					supported = true,
-				},
-			),
-			"ENG • PGS • SDH",
-		},
-		{
-			subtitle_label(
-				{
-					language = "fre",
-					codec = "hdmv_pgs_subtitle",
-					title = "French",
-					supported = true,
-				},
-			),
-			"FRA • PGS",
-		},
-		{
-			subtitle_label(
-				{
-					language = "en",
-					codec = "application/x-subrip",
-					title = "en (SRT)",
-					external = true,
-					supported = true,
-				},
-			),
-			"ENG • SRT • External",
-		},
-		{
-			subtitle_label(
-				{
-					language = "rus",
-					codec = "nfs://host/a.srt?version=4.2",
-					title = "ru.forced (SRT)",
-					external = true,
-					supported = true,
-				},
-			),
-			"RUS • SRT • forced • External",
-		},
-		{
-			subtitle_label(
-				{
-					language = "",
-					codec = "nfs://host/a.srt",
-					title = "(SRT)",
-					external = true,
-					supported = true,
-				},
-			),
-			"UND • SRT • External",
-		},
-		{
-			subtitle_label(
-				{
-					language = "es-419",
-					codec = "subrip",
-					title = "Latin American",
-					supported = true,
-				},
-			),
-			"SPA • SRT • Latin American",
-		},
+	check :: proc(t: ^testing.T, label, badge, want_label, want_badge: string) {
+		defer {delete(label); delete(badge)}
+		testing.expect_value(t, label, want_label)
+		testing.expect_value(t, badge, want_badge)
 	}
-	for c in cases {
-		defer delete(c.got)
-		testing.expect_value(t, c.got, c.want)
-	}
+	l, b := audio_label(
+		{
+			language = "rus",
+			codec = "ac3",
+			channels = 6,
+			title = "RUS (Дубляж)",
+			supported = true,
+		},
+	)
+	check(t, l, b, "Russian • Дубляж", "AC3 5.1")
+
+	l, b = audio_label(
+		{
+			language = "",
+			codec = "ac3",
+			channels = 2,
+			title = "RUS (Мудров)",
+			supported = true,
+		},
+	)
+	check(t, l, b, "RUS (Мудров)", "AC3 2.0")
+
+	l, b = audio_label(
+		{language = "", codec = "ac3", channels = 6, track_num = 1, supported = true},
+	)
+	check(t, l, b, "Track 1", "AC3 5.1")
+
+	l, b = audio_label(
+		{language = "en", codec = "audio/eac3", channels = 6, original = true, supported = true},
+	)
+	check(t, l, b, "English • Original", "EAC3 5.1")
+
+	l, b = audio_label({language = "eng", codec = "truehd", channels = 8, supported = false})
+	check(t, l, b, "English • Not supported", "TrueHD 7.1")
+
+	l, b = audio_label(
+		{
+			language = "rus",
+			codec = "ac3",
+			channels = 2,
+			title = "AC3 192 Kbps 2 ch - [Антон Карповский]",
+			supported = true,
+		},
+	)
+	check(t, l, b, "Russian • Антон Карповский", "AC3 2.0")
+
+	l, b = audio_label(
+		{
+			language = "eng",
+			codec = "dts",
+			channels = 6,
+			title = "DTS-HD Master Audio / English / 4306 kbps / 5.1 / 48 kHz / 24-bit",
+			supported = true,
+		},
+	)
+	check(t, l, b, "English", "DTS-HD MA 5.1")
+
+	l, b = audio_label(
+		{
+			language = "eng",
+			codec = "truehd",
+			channels = 8,
+			title = "TrueHD Atmos 7.1",
+			supported = true,
+		},
+	)
+	check(t, l, b, "English", "TrueHD Atmos 7.1")
+
+	l, b = audio_label(
+		{
+			language = "eng",
+			codec = "flac",
+			channels = 2,
+			title = "English Commentary 2.0 FLAC",
+			supported = true,
+		},
+	)
+	check(t, l, b, "English • Commentary", "FLAC 2.0")
+
+	l, b = subtitle_label(
+		{language = "eng", codec = "hdmv_pgs_subtitle", title = "English (SDH)", supported = true},
+	)
+	check(t, l, b, "English • SDH", "PGS")
+
+	l, b = subtitle_label(
+		{language = "fre", codec = "hdmv_pgs_subtitle", title = "French", supported = true},
+	)
+	check(t, l, b, "French", "PGS")
+
+	l, b = subtitle_label(
+		{language = "eng", codec = "subrip", title = "subtitle eng", supported = true},
+	)
+	check(t, l, b, "English", "SRT")
+
+	l, b = subtitle_label(
+		{
+			language = "en",
+			codec = "application/x-subrip",
+			title = "en (SRT)",
+			external = true,
+			supported = true,
+		},
+	)
+	check(t, l, b, "English • External", "SRT")
+
+	l, b = subtitle_label(
+		{
+			language = "rus",
+			codec = "nfs://host/a.srt?version=4.2",
+			title = "ru.forced (SRT)",
+			external = true,
+			supported = true,
+		},
+	)
+	check(t, l, b, "Russian • forced • External", "SRT")
+
+	l, b = subtitle_label(
+		{
+			language = "",
+			codec = "nfs://host/a.srt",
+			title = "(SRT)",
+			track_num = 1,
+			external = true,
+			supported = true,
+		},
+	)
+	check(t, l, b, "Track 1 • External", "SRT")
+
+	l, b = subtitle_label(
+		{language = "es-419", codec = "subrip", title = "Latin American", supported = true},
+	)
+	check(t, l, b, "Spanish • Latin American", "SRT")
 }

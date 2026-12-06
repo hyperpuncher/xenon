@@ -19,9 +19,24 @@ subtitle_menu_selects_tracks_or_off_without_seeking_on_hover :: proc(t: ^testing
 	assert(init(renderer))
 	append(
 		&subtitle_menu.options,
-		Track_Option{2, strings.clone("eng • subrip • English"), true},
-		Track_Option{4, strings.clone("rus • ass • Signs"), true},
-		Track_Option{5, strings.clone("eng • hdmv_pgs_subtitle • not supported"), false},
+		Track_Option {
+			stream = 2,
+			label = strings.clone("English"),
+			badge = strings.clone("SRT"),
+			supported = true,
+		},
+		Track_Option {
+			stream = 4,
+			label = strings.clone("Russian • Signs"),
+			badge = strings.clone("ASS"),
+			supported = true,
+		},
+		Track_Option {
+			stream = 5,
+			label = strings.clone("English • Not supported"),
+			badge = strings.clone("PGS"),
+			supported = false,
+		},
 	)
 	subtitle_menu.selected = 2
 	assert(draw_player(renderer, {10, 100, false, false, true}))
@@ -58,7 +73,15 @@ subtitle_menu_selects_tracks_or_off_without_seeking_on_hover :: proc(t: ^testing
 	)
 	testing.expect(t, track_key(sdl.K_ESCAPE, false))
 	testing.expect(t, active_track_menu == nil)
-	append(&subtitle_menu.options, Track_Option{-3, strings.clone("eng • External"), true})
+	append(
+		&subtitle_menu.options,
+		Track_Option {
+			stream = -3,
+			label = strings.clone("English • External"),
+			badge = strings.clone("SRT"),
+			supported = true,
+		},
+	)
 	subtitle_menu.selected = -3
 	open_track_menu(&subtitle_menu)
 	testing.expect_value(t, subtitle_menu.row, 4)

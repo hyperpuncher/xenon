@@ -97,34 +97,44 @@ setup_subtitles :: proc() {
 	if !ready {return}
 	best := 0
 	for track in info.subtitles {
-		label := pref.subtitle_label(
+		label, badge := pref.subtitle_label(
 			{
 				language = track.language,
 				codec = track.codec,
 				title = track.title,
+				track_num = len(ui.subtitle_menu.options) + 1,
 				supported = track.kind != .Unsupported,
 			},
 		)
 		append(
 			&ui.subtitle_menu.options,
-			ui.Track_Option{track.index, label, track.kind != .Unsupported},
+			ui.Track_Option {
+				stream = track.index,
+				label = label,
+				badge = badge,
+				supported = track.kind != .Unsupported,
+			},
 		)
 		if track.index == info.subtitle_stream {best = track.score}
 	}
 	selected := startup_subtitle
 	for sub, i in sidecars {
 		supported := p.sidecar_format(sub.url) != nil
-		label := pref.subtitle_label(
+		label, badge := pref.subtitle_label(
 			{
 				language = sub.lang,
 				codec = sub.url,
 				title = sub.title,
+				track_num = len(ui.subtitle_menu.options) + 1,
 				external = true,
 				supported = supported,
 			},
 		)
 		id := FIRST_SIDECAR - i32(i)
-		append(&ui.subtitle_menu.options, ui.Track_Option{id, label, supported})
+		append(
+			&ui.subtitle_menu.options,
+			ui.Track_Option{stream = id, label = label, badge = badge, supported = supported},
+		)
 		if startup_subtitle != -2 || !supported {continue}
 		forced, sdh, commentary := pref.subtitle_flags(sub.title)
 		score := pref.subtitle_score(

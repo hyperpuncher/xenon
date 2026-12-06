@@ -194,25 +194,32 @@ sync_tracks :: proc(m: ^Exo_Methods) {
 
 		if kind == "a" {
 			ch, _ := strconv.parse_int(parts[6])
-			label := pref.audio_label(
+			label, badge := pref.audio_label(
 				{
 					language = parts[4],
 					codec = parts[5],
 					channels = ch,
 					title = parts[7],
+					track_num = len(ui.audio_menu.options) + 1,
 					supported = supported,
 				},
 			)
 			append(
 				&ui.audio_menu.options,
-				ui.Track_Option{stream = i32(id), label = label, supported = supported},
+				ui.Track_Option {
+					stream = i32(id),
+					label = label,
+					badge = badge,
+					supported = supported,
+				},
 			)
 			if selected {ui.audio_menu.selected = i32(id)}
 		} else if kind == "s" && len(parts) >= 10 {
-			label := pref.subtitle_label(
+			label, badge := pref.subtitle_label(
 				{
 					language = parts[4],
 					codec = parts[5],
+					track_num = len(ui.subtitle_menu.options) + 1,
 					external = parts[6] == "1",
 					forced = parts[7] == "1",
 					sdh = parts[8] == "1",
@@ -222,7 +229,12 @@ sync_tracks :: proc(m: ^Exo_Methods) {
 			)
 			append(
 				&ui.subtitle_menu.options,
-				ui.Track_Option{stream = i32(id), label = label, supported = supported},
+				ui.Track_Option {
+					stream = i32(id),
+					label = label,
+					badge = badge,
+					supported = supported,
+				},
 			)
 			if selected {ui.subtitle_menu.selected = i32(id)}
 		}

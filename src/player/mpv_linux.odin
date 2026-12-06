@@ -399,19 +399,20 @@ populate_tracks :: proc(mpv: ^MPV_Handle) {
 		title := mpv_track_str(mpv, i, "title")
 		if kind == "audio" {
 			ch, _ := mpv_track_int(mpv, i, "demux-channel-count")
-			label := pref.audio_label(
+			label, badge := pref.audio_label(
 				{
 					language = lang,
 					codec = codec,
 					title = title,
 					channels = int(ch),
+					track_num = len(ui.audio_menu.options) + 1,
 					original = mpv_track_flag(mpv, i, "original"),
 					supported = true,
 				},
 			)
 			append(
 				&ui.audio_menu.options,
-				ui.Track_Option{stream = i32(id), label = label, supported = true},
+				ui.Track_Option{stream = i32(id), label = label, badge = badge, supported = true},
 			)
 			if selected {ui.audio_menu.selected = i32(id)}
 		} else {
@@ -420,11 +421,12 @@ populate_tracks :: proc(mpv: ^MPV_Handle) {
 			if pref.subtitle_format(codec_tag) == .Unknown && ext_name != "" {
 				codec_tag = ext_name
 			}
-			label := pref.subtitle_label(
+			label, badge := pref.subtitle_label(
 				{
 					language = lang,
 					codec = codec_tag,
 					title = title,
+					track_num = len(ui.subtitle_menu.options) + 1,
 					external = mpv_track_flag(mpv, i, "external"),
 					forced = mpv_track_flag(mpv, i, "forced"),
 					sdh = mpv_track_flag(mpv, i, "hearing-impaired"),
@@ -433,7 +435,7 @@ populate_tracks :: proc(mpv: ^MPV_Handle) {
 			)
 			append(
 				&ui.subtitle_menu.options,
-				ui.Track_Option{stream = i32(id), label = label, supported = true},
+				ui.Track_Option{stream = i32(id), label = label, badge = badge, supported = true},
 			)
 			if selected {ui.subtitle_menu.selected = i32(id)}
 		}
