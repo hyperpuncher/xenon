@@ -11,7 +11,9 @@ odin_flags=(-vet -source-code-locations:filename)
 native_link_flags=(-no-rpath)
 cross_link_flags=()
 case "$profile" in
-dev) ;;
+dev)
+	odin_flags+=(-debug)
+	;;
 release)
 	odin_flags+=(-o:speed)
 	native_link_flags+=(-extra-linker-flags:-s)
@@ -65,7 +67,7 @@ target=(--target=aarch64-unknown-linux-gnu --sysroot="$sysroot")
 bash scripts/build-clay.sh "$work" "$clay" clang llvm-ar "${target[@]}"
 rm -rf "$obj"
 mkdir -p "$obj" "$out"
-odin build src -target:linux_arm64 -build-mode:obj "${odin_flags[@]}" -out:"$obj/xenon.o"
+odin build src -target:linux_arm64 -use-single-module -build-mode:obj "${odin_flags[@]}" -out:"$obj/xenon.o"
 clang "${target[@]}" -fuse-ld=lld "$obj"/*.o "$clay" \
 	-L"$sysroot/usr/lib" "${cross_link_flags[@]}" \
 	-lSDL3 -lSDL3_image -lSDL3_ttf -lturbojpeg -lnfs -lass -lmpv -lm \

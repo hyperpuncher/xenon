@@ -147,7 +147,7 @@ evict :: proc(s: ^Store) -> bool {
 get :: proc(s: ^Store, path: string, version: Version) -> ([]u8, bool) {
 	if !s.enabled {return nil, false}
 	key := file_key(s, path, version)
-	sync.mutex_guard(&s.mutex)
+	sync.guard(&s.mutex)
 	entry, found := s.entries[key]
 	if !found {return nil, false}
 	buf: [512]u8
@@ -188,7 +188,7 @@ put :: proc(s: ^Store, path: string, version: Version, data: []u8, replace: bool
 	if size > s.budget {return false}
 	key := file_key(s, path, version)
 	hash := digest(data)
-	sync.mutex_guard(&s.mutex)
+	sync.guard(&s.mutex)
 	previous, exists := s.entries[key]
 	if exists && !replace {return true}
 	buf: [512]u8

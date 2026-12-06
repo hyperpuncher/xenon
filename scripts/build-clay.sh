@@ -13,6 +13,8 @@ inputs=$(sha256sum "$0" src/native/clay.c vendor/clay/clay.h)
 key=$(printf '%s\n' "$inputs" "$(command -v "$compiler")" "$("$compiler" --version)" "$archiver" "$@" | sha256sum)
 mkdir -p "$build_dir" "$(dirname "$archive")"
 if [[ -f "$archive" && -f "$archive.key" && $(<"$archive.key") == "$key" ]]; then exit 0; fi
-"$compiler" "$@" -c src/native/clay.c -std=c11 -O2 -o "$object"
+extra_flags=(-fPIC -O3)
+if [[ $# -eq 0 && $(uname -m) == x86_64 ]]; then extra_flags+=(-march=x86-64 -mtune=generic); fi
+"$compiler" "${extra_flags[@]}" "$@" -c src/native/clay.c -std=c11 -o "$object"
 "$archiver" rcs "$archive" "$object"
 printf '%s\n' "$key" >"$archive.key"

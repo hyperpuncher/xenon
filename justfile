@@ -1,14 +1,16 @@
+set shell := ["bash", "-euo", "pipefail", "-c"]
+
 linux_arch := if arch() == "aarch64" { "arm64" } else { "amd64" }
 release_arch := if arch() == "aarch64" { "arm64" } else { "x64" }
 app_id := `jq -r .id app/webos/appinfo.json`
-vet_flags := "-vet -vet-cast -vet-style -vet-semicolon -vet-tabs"
+vet_flags := "-vet -vet-cast -vet-style -vet-semicolon -vet-tabs -vet-atomic-access"
 project_packages := "browser,cache,library,main,nfs,playback,player,preferences,progress,remote,storage,subtitles"
 
 default:
 	@just --list
 
-[private]
-_clay:
+# Build the local Clay static archive when clay.h changes.
+clay:
 	bash scripts/build-clay.sh
 
 fmt:
@@ -16,8 +18,8 @@ fmt:
 	odinfmt vendor/clay -w
 	shfmt -w scripts packaging
 
-check: _clay
-	odin check src {{vet_flags}} -vet-packages={{project_packages}}
+check: clay
+	odin check src {{vet_flags}} -vet-packages:{{project_packages}}
 	odin check src/catalog {{vet_flags}}
 	odin check src/probe {{vet_flags}}
 
@@ -67,9 +69,9 @@ catalog root:
 	mkdir -p build
 	odin run src/catalog -out:build/catalog -- {{quote(root)}}
 
-test: _clay
+test: clay
 	mkdir -p build
-	odin test src -all-packages {{vet_flags}} -vet-packages={{project_packages}} -out:build/xenon-test -define:ODIN_TEST_THREADS=1 -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
+	odin test src -all-packages {{vet_flags}} -vet-packages:{{project_packages}} -out:build/xenon-test -define:ODIN_TEST_THREADS=1 -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
 	odin test src/webos {{vet_flags}} -out:build/native-request-test -define:ODIN_TEST_THREADS=1 -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
 	bash scripts/test-reader.sh
 
@@ -110,7 +112,7 @@ setup-android:
 	bash scripts/setup-android.sh
 
 check-android:
-	bash -c 'source scripts/android-env.sh; for t in linux_arm64 linux_arm32; do odin check src -target:"$t" -subtarget:android -minimum-os-version:"$ANDROID_API" -no-entry-point {{vet_flags}} -vet-packages={{project_packages}}; done'
+	bash -c 'source scripts/android-env.sh; for t in linux_arm64 linux_arm32; do odin check src -target:"$t" -subtarget:android -minimum-os-version:"$ANDROID_API" -no-entry-point {{vet_flags}} -vet-packages:{{project_packages}}; done'
 
 android-run device="":
 	#!/usr/bin/env bash
