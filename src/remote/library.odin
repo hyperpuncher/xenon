@@ -409,16 +409,22 @@ load_library :: proc(_: ^thread.Thread) {
 }
 
 @(private)
-list_nfs :: proc(data: rawptr, path: string) -> (entries: [dynamic]library.Entry, ok: bool) {
-	load := cast(^Library_Load)data
-	if sync.atomic_load(&load.cancelled) {return}
+list_nfs_entries :: proc(
+	client: ^nfs.NFS_Context,
+	path: string,
+	cancelled: ^bool = nil,
+) -> (
+	entries: [dynamic]library.Entry,
+	ok: bool,
+) {
+	if client == nil || (cancelled != nil && sync.atomic_load(cancelled)) {return}
 	name := strings.clone_to_cstring(path == "" ? "/" : path)
 	defer delete(name)
 	directory: ^nfs.NFS_Dir
-	if nfs.nfs_opendir(load.client, name, &directory) < 0 {return}
-	defer nfs.nfs_closedir(load.client, directory)
+	if nfs.nfs_opendir(client, name, &directory) < 0 {return}
+	defer nfs.nfs_closedir(client, directory)
 	for {
-		entry := nfs.nfs_readdir(load.client, directory)
+		entry := nfs.nfs_readdir(client, directory)
 		if entry == nil {break}
 		entry_name := string(entry.name)
 		if entry_name == "." || entry_name == ".." || (entry.type != 1 && entry.type != 2) {
@@ -435,6 +441,12 @@ list_nfs :: proc(data: rawptr, path: string) -> (entries: [dynamic]library.Entry
 		)
 	}
 	return entries, true
+}
+
+@(private)
+list_nfs :: proc(data: rawptr, path: string) -> ([dynamic]library.Entry, bool) {
+	load := cast(^Library_Load)data
+	return list_nfs_entries(load.client, path, &load.cancelled)
 }
 
 @(private)
@@ -611,6 +623,7 @@ close_library :: proc() {
 	sync.cond_signal(&library_load.changed)
 	sync.mutex_unlock(&library_load.mutex)
 	close_artwork()
+	close_subtitles()
 	if library_load.worker != nil {thread.destroy(library_load.worker); library_load.worker = nil}
 	cache.destroy(&library_cache)
 	library.destroy(&library_load.episodes)

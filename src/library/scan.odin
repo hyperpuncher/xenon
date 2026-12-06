@@ -206,9 +206,11 @@ discover :: proc(
 	return
 }
 
+VIDEO_EXTS := [?]string{".mkv", ".mp4", ".m2ts", ".avi", ".m4v", ".ts"}
+
 // Return the directory entry, so availability checks and media lookup agree.
 media_file :: proc(entries: []Entry, stem: string) -> string {
-	for ext in ([]string{".mkv", ".mp4", ".m2ts", ".avi", ".m4v", ".ts"}) {
+	for ext in VIDEO_EXTS {
 		for entry in entries {
 			if !entry.directory &&
 			   strings.has_suffix(entry.name, ext) &&

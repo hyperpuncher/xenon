@@ -1,5 +1,6 @@
 package remote
 
+import "../library"
 import "../nfs"
 import "../player"
 import pref "../preferences"
@@ -11,10 +12,18 @@ import "core:strings"
 sub_exts := [?]string{".srt", ".ass", ".ssa", ".vtt", ".sub", ".sup"}
 
 @(private = "file")
-video_exts := [?]string{".mkv", ".mp4", ".m2ts", ".avi", ".m4v", ".ts"}
+SUB_DIRS :: [?]string{"subs", "subtitles", "sub"}
 
 @(private = "file")
-SUB_DIRS :: [?]string{"subs", "subtitles", "sub"}
+subtitle_client: ^nfs.NFS_Context
+
+@(private)
+close_subtitles :: proc() {
+	if subtitle_client != nil {
+		nfs.nfs_destroy_context(subtitle_client)
+		subtitle_client = nil
+	}
+}
 
 @(private = "file")
 has_ext :: proc(name: string, exts: []string) -> bool {
@@ -53,6 +62,7 @@ guess_sub_lang_and_title :: proc(file_name, video_stem: string) -> (lang, title:
 	if stem_matches(file_name, video_stem) && len(stem) > len(video_stem) {
 		rest = strings.trim_left(stem[len(video_stem):], ".-_ ")
 	}
+
 	found_lang := ""
 	fallback_lang := ""
 	scan := rest != "" ? rest : stem
@@ -88,48 +98,47 @@ guess_sub_lang_and_title :: proc(file_name, video_stem: string) -> (lang, title:
 }
 
 @(private = "file")
-list_nfs_dir :: proc(
-	client: ^nfs.NFS_Context,
-	dir_path: string,
-) -> (
-	files: [dynamic]string,
-	dirs: [dynamic]string,
-	ok: bool,
-) {
-	cpath := strings.clone_to_cstring(dir_path)
-	defer delete(cpath)
-	handle: ^nfs.NFS_Dir
-	if nfs.nfs_opendir(client, cpath, &handle) < 0 {return nil, nil, false}
-	defer nfs.nfs_closedir(client, handle)
-	for {
-		entry := nfs.nfs_readdir(client, handle)
-		if entry == nil {break}
-		name := string(entry.name)
-		if name == "." || name == ".." {continue}
-		if entry.type == 1 {
-			append(&files, strings.clone(name))
-		} else if entry.type == 2 {
-			append(&dirs, strings.clone(name))
-		}
+destroy_entries :: proc(entries: ^[dynamic]library.Entry) {
+	for entry in entries {delete(entry.name)}
+	delete(entries^)
+	entries^ = nil
+}
+
+@(private = "file")
+list_sub_dir :: proc(dir_path: string) -> ([dynamic]library.Entry, bool) {
+	had_client := subtitle_client != nil
+	if !had_client {
+		client, err := nfs.connect(library_config.export_url)
+		delete(err)
+		subtitle_client = client
 	}
-	return files, dirs, true
+	if entries, ok := list_nfs_entries(subtitle_client, dir_path); ok {
+		return entries, true
+	}
+	if !had_client {return nil, false}
+	// Reconnect once if an idle NFS connection dropped.
+	close_subtitles()
+	client, err := nfs.connect(library_config.export_url)
+	delete(err)
+	subtitle_client = client
+	return list_nfs_entries(subtitle_client, dir_path)
 }
 
 @(private = "file")
 collect_dir_subs :: proc(
 	out: ^[dynamic]player.External_Sub,
 	dir_path: string,
-	files: []string,
+	entries: []library.Entry,
 	video_stem: string,
 	require_match: bool,
 ) {
-	for name in files {
-		if !has_ext(name, sub_exts[:]) {continue}
-		if require_match && !stem_matches(name, video_stem) {continue}
-		full_path := fmt.aprintf("%s/%s", strings.trim_right(dir_path, "/"), name)
+	for entry in entries {
+		if entry.directory || !has_ext(entry.name, sub_exts[:]) {continue}
+		if require_match && !stem_matches(entry.name, video_stem) {continue}
+		full_path := fmt.aprintf("%s/%s", strings.trim_right(dir_path, "/"), entry.name)
 		url := nfs.file_url(library_config.export_url, full_path)
 		delete(full_path)
-		lang, title := guess_sub_lang_and_title(name, video_stem)
+		lang, title := guess_sub_lang_and_title(entry.name, video_stem)
 		append(out, player.External_Sub{url = url, title = title, lang = lang})
 	}
 }
@@ -143,52 +152,42 @@ find_subtitles :: proc(media_path: string) -> [dynamic]player.External_Sub {
 	video_name := media_path[slash + 1:]
 	video_stem := strip_ext(video_name)
 
-	client, err := nfs.connect(library_config.export_url)
-	defer delete(err)
-	if client == nil {return out}
-	defer nfs.nfs_destroy_context(client)
-
-	files, dirs, ok := list_nfs_dir(client, dir)
+	entries, ok := list_sub_dir(dir)
 	if !ok {return out}
-	defer {
-		for f in files {delete(f)}; delete(files)
-		for d in dirs {delete(d)}; delete(dirs)
-	}
+	defer destroy_entries(&entries)
 
 	video_count := 0
-	for f in files {
-		if has_ext(f, video_exts[:]) {video_count += 1}
+	for entry in entries {
+		if !entry.directory && has_ext(entry.name, library.VIDEO_EXTS[:]) {video_count += 1}
 	}
 	single_video := video_count <= 1
 
-	collect_dir_subs(&out, dir, files[:], video_stem, !single_video)
+	collect_dir_subs(&out, dir, entries[:], video_stem, !single_video)
 
-	for d in dirs {
-		lower_d := strings.to_lower(d, context.temp_allocator)
+	for entry in entries {
+		if !entry.directory {continue}
+		lower_d := strings.to_lower(entry.name, context.temp_allocator)
 		is_sub_dir := false
 		for candidate in SUB_DIRS {
 			if lower_d == candidate {is_sub_dir = true; break}
 		}
 		if !is_sub_dir {continue}
-		sub_dir := fmt.aprintf("%s/%s", dir, d)
+		sub_dir := fmt.aprintf("%s/%s", dir, entry.name)
 		defer delete(sub_dir)
-		sfiles, sdirs, sok := list_nfs_dir(client, sub_dir)
+		sub_entries, sok := list_sub_dir(sub_dir)
 		if !sok {continue}
-		collect_dir_subs(&out, sub_dir, sfiles[:], video_stem, !single_video)
-		for sd in sdirs {
-			if strings.equal_fold(sd, video_stem) {
-				nested := fmt.aprintf("%s/%s", sub_dir, sd)
-				nfiles, ndirs, nok := list_nfs_dir(client, nested)
-				if nok {
-					collect_dir_subs(&out, nested, nfiles[:], video_stem, false)
-					for f in nfiles {delete(f)}; delete(nfiles)
-					for nd in ndirs {delete(nd)}; delete(ndirs)
+		collect_dir_subs(&out, sub_dir, sub_entries[:], video_stem, !single_video)
+		for child in sub_entries {
+			if child.directory && strings.equal_fold(child.name, video_stem) {
+				nested := fmt.aprintf("%s/%s", sub_dir, child.name)
+				if nested_entries, nok := list_sub_dir(nested); nok {
+					collect_dir_subs(&out, nested, nested_entries[:], video_stem, false)
+					destroy_entries(&nested_entries)
 				}
 				delete(nested)
 			}
 		}
-		for f in sfiles {delete(f)}; delete(sfiles)
-		for sd in sdirs {delete(sd)}; delete(sdirs)
+		destroy_entries(&sub_entries)
 	}
 
 	slice.sort_by(out[:], proc(a, b: player.External_Sub) -> bool {
