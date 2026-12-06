@@ -148,9 +148,10 @@ background_refresh_preserves_selection_and_replaces_changed_pixels :: proc(t: ^t
 	}
 	publish_image(renderer, old_request, red)
 	old_texture := texture_for(renderer, "/poster.jpg", 4, 4)
+	image_request_count = 1
 	replace_catalog(fresh)
+	testing.expect_value(t, image_request_count, 0)
 	testing.expect_value(t, catalog.items[visible[selected]].nfo_path, "/b.nfo")
-	image_request_count = 0
 	testing.expect(
 		t,
 		texture_for(renderer, "/poster.jpg", 4, 4) == old_texture,

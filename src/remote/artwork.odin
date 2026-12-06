@@ -4,6 +4,7 @@ import ui "../browser"
 import "../cache"
 import "../nfs"
 import "core:fmt"
+import "core:strings"
 import "core:sync"
 import "core:thread"
 import sdl "vendor:sdl3"
@@ -22,6 +23,7 @@ Artwork_Load :: struct {
 	mutex:                       sync.Mutex,
 	changed:                     sync.Cond,
 	started, cancelled:          bool,
+	reconnect_gen:               u64,
 	error:                       string,
 	wanted, pending:             [ui.MAX_IMAGE_REQUESTS]ui.Image_Request,
 	wanted_count, pending_count: int,
@@ -30,8 +32,32 @@ Artwork_Load :: struct {
 
 artwork: Artwork_Load
 
+@(private)
+clone_request :: proc(request: ui.Image_Request) -> ui.Image_Request {
+	copy := request
+	copy.path = request.path != "" ? strings.clone(request.path) : ""
+	return copy
+}
+
+@(private)
+destroy_request :: proc(request: ^ui.Image_Request) {
+	delete(request.path)
+	request^ = {}
+}
+
+@(private)
+reset_artwork_connection :: proc() {
+	sync.atomic_add(&artwork.reconnect_gen, 1)
+	sync.mutex_lock(&artwork.mutex)
+	if ui.notice == artwork.error {ui.notice = ""}
+	delete(artwork.error)
+	artwork.error = ""
+	sync.mutex_unlock(&artwork.mutex)
+}
+
 start_artwork :: proc() -> bool {
 	sync.atomic_store(&artwork.cancelled, false)
+	sync.atomic_store(&artwork.reconnect_gen, 0)
 	artwork.wanted_count = 0
 	artwork.pending_count = 0
 	artwork.started = true
@@ -54,6 +80,7 @@ artwork_wanted :: proc(request: ui.Image_Request) -> bool {
 @(private)
 load_artwork :: proc(worker: ^thread.Thread) {
 	client: ^nfs.NFS_Context
+	worker_gen := sync.atomic_load(&artwork.reconnect_gen)
 	attempted: bool
 	defer if client != nil {nfs.nfs_destroy_context(client)}
 	slot := &artwork.slots[worker.user_index]
@@ -66,6 +93,7 @@ load_artwork :: proc(worker: ^thread.Thread) {
 		request := artwork.pending[0]
 		copy(artwork.pending[:artwork.pending_count - 1], artwork.pending[1:artwork.pending_count])
 		artwork.pending_count -= 1
+		artwork.pending[artwork.pending_count] = {}
 		slot.request = request
 		sync.mutex_unlock(&artwork.mutex)
 
@@ -82,8 +110,10 @@ load_artwork :: proc(worker: ^thread.Thread) {
 			}
 			cached = ok
 			if !ok {
-				if !attempted {
+				target_gen := sync.atomic_load(&artwork.reconnect_gen)
+				if !attempted || (client == nil && worker_gen != target_gen) {
 					attempted = true
+					worker_gen = target_gen
 					err: string
 					client, err = nfs.connect(library_config.export_url)
 					if client == nil {
@@ -95,12 +125,26 @@ load_artwork :: proc(worker: ^thread.Thread) {
 				if client != nil {
 					size: Maybe(u64)
 					if version.size > 0 {size = version.size}
-					data, ok = nfs.read_all(
-						client,
-						request.path,
-						cache.MAX_FILE,
-						known_size = size,
-					)
+					for retry in 0 ..< 2 {
+						if client == nil {break}
+						data, ok = nfs.read_all(
+							client,
+							request.path,
+							cache.MAX_FILE,
+							known_size = size,
+						)
+						if ok ||
+						   retry > 0 ||
+						   worker_gen == target_gen ||
+						   sync.atomic_load(&artwork.cancelled) {
+							break
+						}
+						worker_gen = target_gen
+						nfs.nfs_destroy_context(client)
+						err: string
+						client, err = nfs.connect(library_config.export_url)
+						delete(err)
+					}
 					if ok && version.size > 0 {
 						_ = cache.put(&library_cache, request.path, version, data)
 					}
@@ -114,7 +158,7 @@ load_artwork :: proc(worker: ^thread.Thread) {
 		   (request.backdrop && !artwork_wanted(request)) {
 			delete(data)
 			if surface != nil {sdl.DestroySurface(surface)}
-			slot.request = {}
+			destroy_request(&slot.request)
 			continue
 		}
 		sync.mutex_unlock(&artwork.mutex)
@@ -146,14 +190,24 @@ submit_artwork :: proc(active: bool = true) {
 	if !artwork.started {return}
 	sync.mutex_lock(&artwork.mutex)
 	defer sync.mutex_unlock(&artwork.mutex)
-	artwork.wanted_count = active ? ui.image_request_count : 0
-	copy(artwork.wanted[:artwork.wanted_count], ui.image_requests[:artwork.wanted_count])
+	next_count := active ? ui.image_request_count : 0
+	same := next_count == artwork.wanted_count
+	for i := 0; same && i < next_count; i += 1 {
+		if artwork.wanted[i] != ui.image_requests[i] {same = false}
+	}
+	if same {return}
+	for &req in artwork.wanted[:artwork.wanted_count] {destroy_request(&req)}
+	for &req in artwork.pending[:artwork.pending_count] {destroy_request(&req)}
+	artwork.wanted_count = next_count
+	for i in 0 ..< artwork.wanted_count {
+		artwork.wanted[i] = clone_request(ui.image_requests[i])
+	}
 	artwork.pending_count = 0
 	for request in artwork.wanted[:artwork.wanted_count] {
 		busy := false
 		for slot in artwork.slots {if slot.request == request {busy = true; break}}
 		if busy {continue}
-		artwork.pending[artwork.pending_count] = request
+		artwork.pending[artwork.pending_count] = clone_request(request)
 		artwork.pending_count += 1
 	}
 	sync.cond_broadcast(&artwork.changed)
@@ -170,8 +224,14 @@ poll_artwork :: proc(renderer: ^sdl.Renderer, playing: bool = false) -> bool {
 	if err != "" && ui.notice != err {ui.notice = err; dirty = true}
 	for &slot in artwork.slots {
 		sync.mutex_lock(&artwork.mutex)
-		ready, request, surface := slot.ready, slot.request, slot.surface
-		wanted := artwork_wanted(request)
+		ready := slot.ready
+		request: ui.Image_Request
+		surface: ^sdl.Surface
+		wanted: bool
+		if ready {
+			request, surface = slot.request, slot.surface
+			wanted = artwork_wanted(request)
+		}
 		sync.mutex_unlock(&artwork.mutex)
 		if !ready {continue}
 		version, current := ui.catalog.artwork[request.path]
@@ -189,7 +249,9 @@ poll_artwork :: proc(renderer: ^sdl.Renderer, playing: bool = false) -> bool {
 		}
 		if surface != nil {sdl.DestroySurface(surface)}
 		sync.mutex_lock(&artwork.mutex)
-		slot.surface, slot.request, slot.ready = nil, {}, false
+		slot.surface = nil
+		destroy_request(&slot.request)
+		slot.ready = false
 		sync.cond_broadcast(&artwork.changed)
 		sync.mutex_unlock(&artwork.mutex)
 		dirty = true
@@ -206,8 +268,12 @@ close_artwork :: proc() {
 	for &slot in artwork.slots {
 		if slot.worker != nil {thread.destroy(slot.worker); slot.worker = nil}
 		if slot.surface != nil {sdl.DestroySurface(slot.surface); slot.surface = nil}
+		destroy_request(&slot.request)
+		slot.ready = false
 	}
+	for &req in artwork.wanted[:artwork.wanted_count] {destroy_request(&req)}
+	for &req in artwork.pending[:artwork.pending_count] {destroy_request(&req)}
+	if ui.notice == artwork.error {ui.notice = ""}
 	delete(artwork.error)
-	artwork.error = ""
-	artwork.started = false
+	artwork = {}
 }

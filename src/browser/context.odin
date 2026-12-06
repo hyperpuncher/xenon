@@ -55,6 +55,7 @@ close :: proc() {
 	clear_subtitles()
 	clear_track_menu(&audio_menu)
 	resume_lookup, played_lookup = nil, nil
+	request_episodes = nil
 	play_start = 0
 	clear_images()
 	clear_texts()

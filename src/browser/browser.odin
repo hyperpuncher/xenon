@@ -57,14 +57,34 @@ refresh_items :: proc(keep := -1) {
 	if position := position_of(keep); position >= 0 {selected = position}
 }
 
-// The owner keeps the previous catalog alive until borrowed worker paths are released.
+// Keep selection and any open series view intact across a live catalog swap.
 replace_catalog :: proc(next: library.Catalog) {
 	path := ""
 	if len(visible) > 0 {path = catalog.items[visible[selected]].nfo_path}
+	series_dir := ""
+	if series_index >= 0 && series_index < len(catalog.items) {
+		series_dir = catalog.items[series_index].directory
+	}
 	catalog = next
+	image_request_count = 0
+	if series_dir != "" {
+		series_index = -1
+		for item, i in catalog.items {
+			if item.kind == .Series && item.directory == series_dir {
+				series_index = i
+				break
+			}
+		}
+		if series_index < 0 {
+			season, focus = -1, .Grid
+			episodes_loading = false
+		}
+	}
 	refresh_items()
-	for index, position in visible {
-		if catalog.items[index].nfo_path == path {selected = position; break}
+	if path != "" {
+		for index, position in visible {
+			if catalog.items[index].nfo_path == path {selected = position; break}
+		}
 	}
 }
 

@@ -10,6 +10,8 @@ import sdl "vendor:sdl3"
 
 @(private = "file")
 app_backgrounded: bool
+@(private = "file")
+app_resumed: bool
 
 @(private = "file")
 app_event_filter :: proc "c" (_: rawptr, event: ^sdl.Event) -> bool {
@@ -20,8 +22,11 @@ app_event_filter :: proc "c" (_: rawptr, event: ^sdl.Event) -> bool {
 		ui.running = false
 	case .WILL_ENTER_BACKGROUND, .DID_ENTER_BACKGROUND:
 		sync.atomic_store(&app_backgrounded, true)
-	case .WILL_ENTER_FOREGROUND, .DID_ENTER_FOREGROUND:
+	case .WILL_ENTER_FOREGROUND:
 		sync.atomic_store(&app_backgrounded, false)
+	case .DID_ENTER_FOREGROUND:
+		sync.atomic_store(&app_backgrounded, false)
+		sync.atomic_store(&app_resumed, true)
 	}
 	return true
 }
@@ -29,6 +34,7 @@ app_event_filter :: proc "c" (_: rawptr, event: ^sdl.Event) -> bool {
 run_app :: proc(config_path: string = "") -> bool {
 	ui.running = true
 	sync.atomic_store(&app_backgrounded, false)
+	sync.atomic_store(&app_resumed, false)
 	_ = sdl.SetHint(sdl.HINT_RENDER_DRIVER, "opengles2")
 	when ODIN_PLATFORM_SUBTARGET == .Android {
 		_ = sdl.SetHint(sdl.HINT_ANDROID_TRAP_BACK_BUTTON, "1")
@@ -84,6 +90,10 @@ run_app :: proc(config_path: string = "") -> bool {
 	dirty := true
 	last_spinner_ms: u64
 	for ui.running {
+		if sync.atomic_exchange(&app_resumed, false) {
+			_ = remote.request_refresh()
+			dirty = true
+		}
 		if remote.poll_library(renderer) {
 			dirty = true
 		}
@@ -112,6 +122,7 @@ run_app :: proc(config_path: string = "") -> bool {
 			}
 			remote.save_progress(media_url, res.position, res.finished)
 			delete(media_url)
+			_ = remote.request_refresh()
 
 			// Drain stale input events queued while KMS/mpv was active.
 			stale: sdl.Event
@@ -148,12 +159,11 @@ run_app :: proc(config_path: string = "") -> bool {
 				ui.running = false
 			case .WILL_ENTER_BACKGROUND, .DID_ENTER_BACKGROUND:
 				sync.atomic_store(&app_backgrounded, true)
-			case .WILL_ENTER_FOREGROUND, .DID_ENTER_FOREGROUND:
-				sync.atomic_store(&app_backgrounded, false)
+			case .WINDOW_RESTORED:
+				_ = remote.request_refresh()
 				dirty = true
 			case .WINDOW_EXPOSED,
 			     .WINDOW_SHOWN,
-			     .WINDOW_RESTORED,
 			     .WINDOW_RESIZED,
 			     .WINDOW_PIXEL_SIZE_CHANGED,
 			     .RENDER_DEVICE_RESET:

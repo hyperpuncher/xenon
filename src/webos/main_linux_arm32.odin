@@ -78,7 +78,13 @@ app_reply :: proc "c" (_: rawptr, message: rawptr, _: rawptr) -> bool {
 	   found && bool(success) {registered = true}
 	if event, found := root["event"].(json.String); found {
 		if event == "close" {running = false}
-		if event == "relaunch" {raise_window(); control(root["parameters"])}
+		if event == "relaunch" {
+			raise_window()
+			control(root["parameters"])
+			if library_mode && session == nil && pending == .None {
+				_ = remote.request_refresh()
+			}
+		}
 	}
 	return true
 }
@@ -145,6 +151,7 @@ finish_playback :: proc() {
 		return
 	}
 	ui.notice = play_error
+	_ = remote.request_refresh()
 	library_dirty = true
 }
 
