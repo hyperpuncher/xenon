@@ -138,11 +138,26 @@ language :: proc(tag: string) -> Language {
 	if i := strings.index_byte(tag, '-'); i >= 0 {return language(tag[:i])}
 	if tag == "" || tag == "und" {return .None}
 	for info, lang in LANGUAGES {
+		if lang == .None {continue}
 		if strings.equal_fold(tag, info.code) ||
 		   strings.equal_fold(tag, info.short) ||
+		   strings.equal_fold(tag, info.name) ||
 		   (info.legacy != "" && strings.equal_fold(tag, info.legacy)) {return lang}
 	}
 	return .None
+}
+
+// Expand a priority list into all matching ISO codes in preference order.
+codes :: proc(order: Priority, allocator := context.allocator) -> []string {
+	out := make([dynamic]string, 0, len(order) * 2, allocator)
+	for lang in order {
+		if lang == .None {continue}
+		info := LANGUAGES[lang]
+		if info.code != "" {append(&out, info.code)}
+		if info.short != "" {append(&out, info.short)}
+		if info.legacy != "" {append(&out, info.legacy)}
+	}
+	return out[:]
 }
 
 // A higher rank means an earlier explicit preference. Unknown languages do not match.

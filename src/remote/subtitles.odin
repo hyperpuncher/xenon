@@ -2,6 +2,7 @@ package remote
 
 import "../nfs"
 import "../player"
+import pref "../preferences"
 import "core:fmt"
 import "core:slice"
 import "core:strings"
@@ -52,63 +53,25 @@ guess_sub_lang_and_title :: proc(file_name, video_stem: string) -> (lang, title:
 	if stem_matches(file_name, video_stem) && len(stem) > len(video_stem) {
 		rest = strings.trim_left(stem[len(video_stem):], ".-_ ")
 	}
-	lower := strings.to_lower(rest != "" ? rest : stem, context.temp_allocator)
-
-	Lang_Map :: struct {
-		token: string,
-		code:  string,
-	}
-	LANGS :: [?]Lang_Map {
-		{"english", "eng"},
-		{"eng", "eng"},
-		{"en", "eng"},
-		{"russian", "rus"},
-		{"rus", "rus"},
-		{"ru", "rus"},
-		{"spanish", "spa"},
-		{"spa", "spa"},
-		{"es", "spa"},
-		{"french", "fre"},
-		{"fre", "fre"},
-		{"fra", "fre"},
-		{"fr", "fre"},
-		{"german", "ger"},
-		{"ger", "ger"},
-		{"deu", "ger"},
-		{"de", "ger"},
-		{"japanese", "jpn"},
-		{"jpn", "jpn"},
-		{"ja", "jpn"},
-		{"ukrainian", "ukr"},
-		{"ukr", "ukr"},
-		{"uk", "ukr"},
-		{"polish", "pol"},
-		{"pol", "pol"},
-		{"pl", "pol"},
-		{"italian", "ita"},
-		{"ita", "ita"},
-		{"it", "ita"},
-		{"portuguese", "por"},
-		{"por", "por"},
-		{"pt", "por"},
-	}
-
 	found_lang := ""
-	scan := lower
+	fallback_lang := ""
+	scan := rest != "" ? rest : stem
 	for len(scan) > 0 {
 		for len(scan) > 0 && is_sep(scan[0]) {scan = scan[1:]}
 		end := 0
 		for end < len(scan) && !is_sep(scan[end]) {end += 1}
 		tok := scan[:end]
 		scan = scan[end:]
-		for entry in LANGS {
-			if tok == entry.token {
-				found_lang = entry.code
+		if lang_id := pref.language(tok); lang_id != .None {
+			code := pref.LANGUAGES[lang_id].code
+			if len(tok) >= 3 {
+				found_lang = code
 				break
 			}
+			if fallback_lang == "" {fallback_lang = code}
 		}
-		if found_lang != "" {break}
 	}
+	if found_lang == "" {found_lang = fallback_lang}
 
 	ext := ""
 	if dot := strings.last_index_byte(file_name, '.'); dot >= 0 {

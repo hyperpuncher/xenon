@@ -172,19 +172,6 @@ exo_release :: proc(m: ^Exo_Methods) {
 }
 
 @(private = "file")
-pref_lang_codes :: proc(order: pref.Priority) -> []string {
-	out := make([dynamic]string, 0, len(order), context.temp_allocator)
-	for lang in order {
-		if lang == .None {continue}
-		info := pref.LANGUAGES[lang]
-		if info.code != "" {append(&out, info.code)}
-		if info.short != "" {append(&out, info.short)}
-		if info.legacy != "" {append(&out, info.legacy)}
-	}
-	return out[:]
-}
-
-@(private = "file")
 sync_tracks :: proc(m: ^Exo_Methods) {
 	desc := jni_read_string(m.env, m.env->CallObjectMethod(m.bridge, m.get_tracks_desc))
 	defer delete(desc)
@@ -308,8 +295,14 @@ play_platform :: proc(req: Request) -> Result {
 	jsub_urls := jni_make_string_array(m.env, sub_urls)
 	jsub_titles := jni_make_string_array(m.env, sub_titles)
 	jsub_langs := jni_make_string_array(m.env, sub_langs)
-	jpref_audio := jni_make_string_array(m.env, pref_lang_codes(ui.preferences.audio))
-	jpref_subs := jni_make_string_array(m.env, pref_lang_codes(ui.preferences.subtitles))
+	jpref_audio := jni_make_string_array(
+		m.env,
+		pref.codes(ui.preferences.audio, context.temp_allocator),
+	)
+	jpref_subs := jni_make_string_array(
+		m.env,
+		pref.codes(ui.preferences.subtitles, context.temp_allocator),
+	)
 	defer {
 		if jurl != nil {m.env->DeleteLocalRef(jurl)}
 		if jsub_urls != nil {m.env->DeleteLocalRef(jsub_urls)}

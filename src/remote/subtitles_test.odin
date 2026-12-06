@@ -27,4 +27,12 @@ subtitle_lang_and_title_parsing :: proc(t: ^testing.T) {
 	defer {delete(lang3); delete(title3)}
 	testing.expect_value(t, lang3, "rus")
 	testing.expect_value(t, title3, "ru.forced (SRT)")
+
+	lang4, title4 := guess_sub_lang_and_title("Movie.hi.eng.srt", "Movie")
+	defer {delete(lang4); delete(title4)}
+	testing.expect_value(t, lang4, "eng")
+
+	lang5, title5 := guess_sub_lang_and_title("Movie.Korean.srt", "Movie")
+	defer {delete(lang5); delete(title5)}
+	testing.expect_value(t, lang5, "kor")
 }

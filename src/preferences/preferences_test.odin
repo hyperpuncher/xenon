@@ -13,7 +13,17 @@ priorities_normalize_tags_and_swap_without_duplicates :: proc(t: ^testing.T) {
 	testing.expect_value(t, language("ja"), Language.jpn)
 	testing.expect_value(t, language("GER"), Language.deu)
 	testing.expect_value(t, language("fre"), Language.fra)
+	testing.expect_value(t, language("English"), Language.eng)
+	testing.expect_value(t, language("korean"), Language.kor)
+	testing.expect_value(t, language("None"), Language.None)
 	testing.expect_value(t, rank(order, "und"), 0)
+	expanded := codes({.fra, .eng, .None, .None, .None, .None})
+	defer delete(expanded)
+	testing.expect_value(
+		t,
+		strings.join(expanded, ",", context.temp_allocator),
+		"fra,fr,fre,eng,en",
+	)
 	set_language(&order, 0, .jpn)
 	testing.expect_value(t, order[0], Language.jpn)
 	testing.expect_value(t, order[1], Language.eng)

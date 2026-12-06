@@ -254,28 +254,6 @@ run_chvt :: proc(vt: string) {
 	}
 }
 
-@(private)
-priority_langs :: proc(order: pref.Priority) -> string {
-	b: strings.Builder
-	for lang in order {
-		if lang == .None {continue}
-		info := pref.LANGUAGES[lang]
-		if info.code != "" {
-			if strings.builder_len(b) > 0 {strings.write_byte(&b, ',')}
-			strings.write_string(&b, info.code)
-		}
-		if info.short != "" {
-			if strings.builder_len(b) > 0 {strings.write_byte(&b, ',')}
-			strings.write_string(&b, info.short)
-		}
-		if info.legacy != "" {
-			if strings.builder_len(b) > 0 {strings.write_byte(&b, ',')}
-			strings.write_string(&b, info.legacy)
-		}
-	}
-	return strings.to_string(b)
-}
-
 
 @(private)
 mpv_cmd :: proc(mpv: ^MPV_Handle, args: ..cstring) -> c.int {
@@ -573,19 +551,27 @@ play_platform :: proc(req: Request) -> Result {
 		_ = mpv_set_option_string(mpv, "target-peak", "1000")
 	}
 
-	alang := priority_langs(ui.preferences.audio)
-	defer delete(alang)
-	if alang != "" {
-		cstr := strings.clone_to_cstring(alang)
-		defer delete(cstr)
-		_ = mpv_set_option_string(mpv, "alang", cstr)
+	if alang := strings.join(
+		pref.codes(ui.preferences.audio, context.temp_allocator),
+		",",
+		context.temp_allocator,
+	); alang != "" {
+		_ = mpv_set_option_string(
+			mpv,
+			"alang",
+			strings.clone_to_cstring(alang, context.temp_allocator),
+		)
 	}
-	slang := priority_langs(ui.preferences.subtitles)
-	defer delete(slang)
-	if slang != "" {
-		cstr := strings.clone_to_cstring(slang)
-		defer delete(cstr)
-		_ = mpv_set_option_string(mpv, "slang", cstr)
+	if slang := strings.join(
+		pref.codes(ui.preferences.subtitles, context.temp_allocator),
+		",",
+		context.temp_allocator,
+	); slang != "" {
+		_ = mpv_set_option_string(
+			mpv,
+			"slang",
+			strings.clone_to_cstring(slang, context.temp_allocator),
+		)
 	} else {
 		_ = mpv_set_option_string(mpv, "sid", "no")
 	}
