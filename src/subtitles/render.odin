@@ -8,7 +8,8 @@ import sdl "vendor:sdl3"
 
 RUBIK_TTF :: #load("../../app/fonts/Rubik-Medium.ttf")
 
-// mpv defaults plus the user subtitle settings. ASS keeps authored styles.
+// mpv defaults plus the user subtitle settings. ASS dialogue uses the same
+// uniform font/size/color while positioned signs keep their placement.
 SRT_HEADER: string : `[Script Info]
 ScriptType: v4.00+
 PlayResX: %d
@@ -60,6 +61,23 @@ open :: proc(
 	font_scale := plain ? 1080.0 / f64(max(1, video_h)) : 1.0
 	set_font_scale(r.renderer, font_scale)
 	set_cache_limits(r.renderer, 0, 16)
+	style := Style {
+		name          = "Default",
+		font          = "Rubik Medium",
+		size          = 18,
+		primary       = 0xffcc0000,
+		secondary     = 0xffcc0000,
+		outline_color = 0x66,
+		shadow_color  = 0x66,
+		scale_x       = 1,
+		scale_y       = 1,
+		border_style  = 1,
+		shadow        = 0.6,
+		alignment     = 2,
+		blur          = 0.2,
+	}
+	// Selective font scale, size, font name, colors, border/shadow, and blur.
+	override_bits: c.int = (1 << 1) | (1 << 2) | (1 << 3) | (1 << 4) | (1 << 6) | (1 << 11)
 	if plain {
 		// mpv scales its options from 720 reference pixels to libass PlayResY=288.
 		playres_x := i32(288.0 * f64(video_w) / f64(max(1, video_h)))
@@ -68,30 +86,12 @@ open :: proc(
 		script := fmt.aprintf(SRT_HEADER, playres_x, margin_x, margin_x, margin_y)
 		defer delete(script)
 		process_codec_private(r.track, raw_data(script), c.int(len(script)))
-		style := Style {
-			name          = "Default",
-			font          = "Rubik Medium",
-			size          = 18,
-			primary       = 0xffcc0000,
-			secondary     = 0xffcc0000,
-			outline_color = 0x66,
-			shadow_color  = 0x66,
-			scale_x       = 1,
-			scale_y       = 1,
-			border_style  = 1,
-			shadow        = 0.6,
-			alignment     = 2,
-			blur          = 0.2,
-		}
-		set_selective_style_override(r.renderer, &style)
-		set_selective_style_override_enabled(
-			r.renderer,
-			(1 << 1) | (1 << 2) | (1 << 3) | (1 << 4) | (1 << 6) | (1 << 7) | (1 << 11),
-		)
+		override_bits |= 1 << 7
 	} else {
 		process_codec_private(r.track, raw_data(header), c.int(len(header)))
-		set_selective_style_override_enabled(r.renderer, 1 << 1)
 	}
+	set_selective_style_override(r.renderer, &style)
+	set_selective_style_override_enabled(r.renderer, override_bits)
 	r.retain_events = retain_events
 	if !retain_events {configure_prune(r.track, 1000)}
 	r.last_ms = -1

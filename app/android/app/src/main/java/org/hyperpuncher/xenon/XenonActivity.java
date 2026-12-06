@@ -77,8 +77,8 @@ public class XenonActivity extends SDLActivity {
 		SubtitleView subtitleView = new SubtitleView(this);
 		subtitleView.setFocusable(false);
 		subtitleView.setVisibility(View.GONE);
-		subtitleView.setApplyEmbeddedStyles(true);
-		subtitleView.setApplyEmbeddedFontSizes(true);
+		subtitleView.setApplyEmbeddedStyles(false);
+		subtitleView.setApplyEmbeddedFontSizes(false);
 		Typeface subTypeface = Typeface.SANS_SERIF;
 		try {
 			subTypeface = Typeface.createFromAsset(getAssets(), "Rubik-Medium.ttf");

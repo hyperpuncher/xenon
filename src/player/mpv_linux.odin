@@ -577,7 +577,7 @@ play_platform :: proc(req: Request) -> Result {
 	_ = mpv_set_option_string(mpv, "sub-line-spacing", "-12")
 	_ = mpv_set_option_string(mpv, "sub-shadow-color", "0.0/0.0/0.0/0.6")
 	_ = mpv_set_option_string(mpv, "sub-shadow-offset", "1.5")
-	_ = mpv_set_option_string(mpv, "sub-ass-override", "no")
+	_ = mpv_set_option_string(mpv, "sub-ass-override", "force")
 	if kms && is_pq {
 		_ = posix.setenv("MPV_DRM_HDR10", "1", true)
 		_ = mpv_set_option_string(mpv, "target-trc", "pq")

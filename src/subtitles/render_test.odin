@@ -74,7 +74,7 @@ sidecar_cues_survive_backward_seeks :: proc(t: ^testing.T) {
 }
 
 @(test)
-ass_keeps_explicit_positions_and_authored_colors :: proc(t: ^testing.T) {
+ass_overrides_dialogue_style_while_keeping_positioned_signs :: proc(t: ^testing.T) {
 	surface := sdl.CreateSurface(1920, 1080, .RGBA32)
 	assert(surface != nil)
 	defer sdl.DestroySurface(surface)
@@ -88,20 +88,27 @@ ass_keeps_explicit_positions_and_authored_colors :: proc(t: ^testing.T) {
 	header, owned := strings.replace_all(script, "&H0000CCFF", "&H00FFFFFF")
 	defer if owned {delete(header)}
 	assert(open(&r, transmute([]u8)header, false, 1920, 1080))
-	push(&r, "0,0,Default,,0,0,0,,{\\an8\\pos(256,40)}A positioned sign", 0, 2)
+
+	// Plain ASS dialogue uses xenon's uniform yellow style instead of authored white.
+	push(&r, "0,0,Default,,0,0,0,,Regular dialogue", 0, 2)
 	_, ok := update(&r, renderer, 1)
 	testing.expect(t, ok && r.texture != nil)
-	testing.expect(t, r.rect.y < 300, "ASS signs must keep their authored position")
 	assert(sdl.ClearSurface(surface, 0, 0, 0, 0))
 	assert(draw(&r, renderer))
 	assert(sdl.RenderPresent(renderer))
-	white := false
+	yellow := false
 	for y := i32(r.rect.y); y < i32(r.rect.y + r.rect.h); y += 2 {
 		for x := i32(r.rect.x); x < i32(r.rect.x + r.rect.w); x += 2 {
 			pixel: [4]u8
 			assert(sdl.ReadSurfacePixel(surface, x, y, &pixel[0], &pixel[1], &pixel[2], &pixel[3]))
-			if pixel[0] > 240 && pixel[1] > 240 && pixel[2] > 240 {white = true}
+			if pixel[0] > 240 && pixel[1] > 180 && pixel[1] < 220 && pixel[2] < 10 {yellow = true}
 		}
 	}
-	testing.expect(t, white, "ASS colors must not be replaced with the plain subtitle style")
+	testing.expect(t, yellow, "ASS dialogue must use xenon's configured yellow style")
+
+	// Positioned ASS signs keep their authored placement.
+	push(&r, "1,0,Default,,0,0,0,,{\\an8\\pos(256,40)}A positioned sign", 3, 2)
+	_, ok = update(&r, renderer, 4)
+	testing.expect(t, ok && r.texture != nil)
+	testing.expect(t, r.rect.y < 300, "ASS signs must keep their authored position")
 }
