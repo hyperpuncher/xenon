@@ -168,6 +168,96 @@ rank :: proc(order: Priority, tag: string) -> int {
 	return 0
 }
 
+Subtitle_Format :: enum {
+	Unknown,
+	Bitmap,
+	ASS,
+	VTT,
+	SRT,
+}
+
+Subtitle_Candidate :: struct {
+	language: string,
+	format:   Subtitle_Format,
+	external: bool,
+	default:  bool,
+	forced:   bool,
+	sdh:      bool,
+}
+
+subtitle_format :: proc(tag: string) -> Subtitle_Format {
+	clean := tag
+	if query := strings.index_byte(clean, '?'); query >= 0 {clean = clean[:query]}
+	ext := clean
+	if dot := strings.last_index_byte(clean, '.'); dot >= 0 {ext = clean[dot + 1:]}
+	for candidate in ([?]string{"subrip", "srt", "application/x-subrip"}) {
+		if strings.equal_fold(clean, candidate) || strings.equal_fold(ext, candidate) {return .SRT}
+	}
+	for candidate in ([?]string{"webvtt", "vtt", "text/vtt"}) {
+		if strings.equal_fold(clean, candidate) || strings.equal_fold(ext, candidate) {return .VTT}
+	}
+	for candidate in ([?]string{"ass", "ssa", "text/x-ssa"}) {
+		if strings.equal_fold(clean, candidate) || strings.equal_fold(ext, candidate) {return .ASS}
+	}
+	for candidate in ([?]string{"hdmv_pgs_subtitle", "pgs", "dvd_subtitle", "vobsub", "dvb_subtitle", "xsub", "sup", "sub", "application/pgs", "application/vobsub", "application/dvbsubs"}) {
+		if strings.equal_fold(clean, candidate) ||
+		   strings.equal_fold(ext, candidate) {return .Bitmap}
+	}
+	return .Unknown
+}
+
+subtitle_flags :: proc(name: string) -> (forced, sdh: bool) {
+	scan := name
+	if query := strings.index_byte(scan, '?'); query >= 0 {scan = scan[:query]}
+	is_sep :: proc(ch: u8) -> bool {
+		return(
+			ch == '.' ||
+			ch == '-' ||
+			ch == '_' ||
+			ch == ' ' ||
+			ch == '(' ||
+			ch == ')' ||
+			ch == '[' ||
+			ch == ']' ||
+			ch == '/' \
+		)
+	}
+	for len(scan) > 0 {
+		for len(scan) > 0 && is_sep(scan[0]) {scan = scan[1:]}
+		end := 0
+		for end < len(scan) && !is_sep(scan[end]) {end += 1}
+		tok := scan[:end]
+		scan = scan[end:]
+		if strings.equal_fold(tok, "forced") {forced = true}
+		if strings.equal_fold(tok, "sdh") || strings.equal_fold(tok, "cc") {sdh = true}
+	}
+	return
+}
+
+// Shared subtitle ranking across Linux, webOS, and Android:
+// language > full over forced > text over bitmap > external > SRT > VTT > ASS > non-SDH > default.
+subtitle_score :: proc(order: Priority, candidate: Subtitle_Candidate) -> int {
+	lang_rank := rank(order, candidate.language)
+	if lang_rank == 0 {return 0}
+	score := lang_rank * 10_000
+	if candidate.forced {score -= 2_000}
+	if candidate.external {score += 500}
+	switch candidate.format {
+	case .SRT:
+		score += 300
+	case .VTT:
+		score += 250
+	case .ASS:
+		score += 200
+	case .Unknown:
+	case .Bitmap:
+		score -= 1_000
+	}
+	if candidate.default {score += 5}
+	if candidate.sdh {score -= 10}
+	return score
+}
+
 set_language :: proc(order: ^Priority, row: int, lang: Language) {
 	if lang != .None {
 		for value, i in order^ {if i != row && value == lang {order[i] = order[row]; break}}

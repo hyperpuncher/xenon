@@ -86,3 +86,46 @@ invalid_settings_do_not_create_invalid_language_indices :: proc(t: ^testing.T) {
 		testing.expect(t, !ok && config == DEFAULT, data)
 	}
 }
+
+@(test)
+subtitle_ranking_prioritizes_external_srt_and_demotes_bitmap_and_forced :: proc(t: ^testing.T) {
+	order := DEFAULT.subtitles // .eng, .rus
+	ext_srt := subtitle_score(order, {language = "eng", format = .SRT, external = true})
+	ext_ass := subtitle_score(order, {language = "eng", format = .ASS, external = true})
+	emb_srt := subtitle_score(order, {language = "eng", format = .SRT})
+	emb_ass := subtitle_score(order, {language = "eng", format = .ASS})
+	emb_vtt := subtitle_score(order, {language = "eng", format = .VTT})
+	ext_pgs := subtitle_score(order, {language = "eng", format = .Bitmap, external = true})
+	emb_pgs := subtitle_score(order, {language = "eng", format = .Bitmap})
+	forced_srt := subtitle_score(
+		order,
+		{language = "eng", format = .SRT, external = true, forced = true},
+	)
+	sdh_srt := subtitle_score(order, {language = "eng", format = .SRT, sdh = true})
+	second_lang := subtitle_score(order, {language = "rus", format = .SRT, external = true})
+	unwanted := subtitle_score(order, {language = "fra", format = .SRT, external = true})
+
+	testing.expect(t, ext_srt > ext_ass)
+	testing.expect(t, ext_ass > emb_srt)
+	testing.expect(t, emb_srt > sdh_srt)
+	testing.expect(t, sdh_srt > emb_vtt)
+	testing.expect(t, emb_vtt > emb_ass)
+	testing.expect(t, emb_ass > ext_pgs)
+	testing.expect(t, ext_pgs > emb_pgs)
+	testing.expect(t, emb_pgs > forced_srt)
+	testing.expect(t, forced_srt > second_lang)
+	testing.expect_value(t, unwanted, 0)
+
+	testing.expect_value(t, subtitle_format("subrip"), Subtitle_Format.SRT)
+	testing.expect_value(t, subtitle_format("hdmv_pgs_subtitle"), Subtitle_Format.Bitmap)
+	testing.expect_value(t, subtitle_format("dvd_subtitle"), Subtitle_Format.Bitmap)
+	testing.expect_value(t, subtitle_format("nfs://host/a.ass?version=4.2"), Subtitle_Format.ASS)
+	testing.expect_value(
+		t,
+		subtitle_format("nfs://host/a.sup?version=4.2"),
+		Subtitle_Format.Bitmap,
+	)
+
+	forced, sdh := subtitle_flags("Movie.2024.eng.SDH.forced.srt")
+	testing.expect(t, forced && sdh)
+}

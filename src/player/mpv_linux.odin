@@ -273,26 +273,60 @@ mpv_prop_str :: proc(mpv: ^MPV_Handle, name: cstring) -> string {
 }
 
 @(private)
-load_external_subtitles :: proc(
-	mpv: ^MPV_Handle,
-	subtitles: []External_Sub,
-	order: pref.Priority,
-) {
-	if len(subtitles) == 0 {return}
-	current := mpv_prop_str(mpv, "current-tracks/sub/lang")
-	defer delete(current)
-	best := pref.rank(order, current)
-	// A sidecar wins a language tie, but the first successful sidecar keeps its place.
-	external_selected := false
+select_best_subtitle :: proc(mpv: ^MPV_Handle, subtitles: []External_Sub, order: pref.Priority) {
 	for sub in subtitles {
-		rank := pref.rank(order, sub.lang)
-		prefer := rank > 0 && (rank > best || (rank == best && !external_selected))
 		url := strings.clone_to_cstring(sub.url, context.temp_allocator)
 		title := strings.clone_to_cstring(sub.title, context.temp_allocator)
 		lang := strings.clone_to_cstring(sub.lang, context.temp_allocator)
-		if mpv_cmd(mpv, "sub-add", url, prefer ? "select" : "auto", title, lang) >= 0 && prefer {
-			best, external_selected = rank, true
+		_ = mpv_cmd(mpv, "sub-add", url, "auto", title, lang)
+	}
+	count: i64
+	if mpv_get_property(mpv, "track-list/count", .INT64, &count) != 0 || count <= 0 {return}
+	best_score := 0
+	best_id: i64 = -1
+	for i in 0 ..< count {
+		kind := mpv_prop_str(mpv, fmt.ctprintf("track-list/%d/type", i))
+		defer delete(kind)
+		if kind != "sub" {continue}
+		id: i64
+		if mpv_get_property(mpv, fmt.ctprintf("track-list/%d/id", i), .INT64, &id) != 0 {continue}
+		lang := mpv_prop_str(mpv, fmt.ctprintf("track-list/%d/lang", i))
+		defer delete(lang)
+		codec := mpv_prop_str(mpv, fmt.ctprintf("track-list/%d/codec", i))
+		defer delete(codec)
+		title := mpv_prop_str(mpv, fmt.ctprintf("track-list/%d/title", i))
+		defer delete(title)
+		ext_name := mpv_prop_str(mpv, fmt.ctprintf("track-list/%d/external-filename", i))
+		defer delete(ext_name)
+		is_external, is_default, is_forced, is_hi: c.int
+		_ = mpv_get_property(mpv, fmt.ctprintf("track-list/%d/external", i), .FLAG, &is_external)
+		_ = mpv_get_property(mpv, fmt.ctprintf("track-list/%d/default", i), .FLAG, &is_default)
+		_ = mpv_get_property(mpv, fmt.ctprintf("track-list/%d/forced", i), .FLAG, &is_forced)
+		_ = mpv_get_property(mpv, fmt.ctprintf("track-list/%d/hearing-impaired", i), .FLAG, &is_hi)
+		format := pref.subtitle_format(codec)
+		if format == .Unknown && ext_name != "" {format = pref.subtitle_format(ext_name)}
+		forced_title, sdh_title := pref.subtitle_flags(title)
+		forced_ext, sdh_ext := pref.subtitle_flags(ext_name)
+		score := pref.subtitle_score(
+			order,
+			{
+				language = lang,
+				format = format,
+				external = is_external != 0,
+				default = is_default != 0,
+				forced = is_forced != 0 || forced_title || forced_ext,
+				sdh = is_hi != 0 || sdh_title || sdh_ext,
+			},
+		)
+		if score > best_score {
+			best_score = score
+			best_id = id
 		}
+	}
+	if best_id >= 0 {
+		_ = mpv_set_property_string(mpv, "sid", fmt.ctprintf("%d", best_id))
+	} else {
+		_ = mpv_set_property_string(mpv, "sid", "no")
 	}
 }
 
@@ -887,7 +921,7 @@ handle_mpv_event :: proc(
 			controls.dirty = true
 		}
 	case .FILE_LOADED:
-		load_external_subtitles(mpv, req.subtitles, ui.preferences.subtitles)
+		select_best_subtitle(mpv, req.subtitles, ui.preferences.subtitles)
 		if with_tracks {
 			populate_tracks(mpv)
 			controls.dirty = true

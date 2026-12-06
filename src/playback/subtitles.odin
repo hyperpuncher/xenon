@@ -12,6 +12,7 @@ Subtitle_Kind :: enum {
 Subtitle_Track :: struct {
 	index:                  i32,
 	kind:                   Subtitle_Kind,
+	score:                  int,
 	language, title, codec: string,
 	header:                 []u8,
 }
@@ -40,15 +41,15 @@ find_subtitles :: proc(r: ^Reader, order: pref.Priority = pref.DEFAULT.subtitles
 				copy(track.header, (cast([^]u8)cp.extradata)[:cp.extradata_size])
 			}
 		}
+		forced_title, sdh_title := pref.subtitle_flags(track.title)
+		score :=
+			track.kind == .Unsupported ? 0 : pref.subtitle_score(order, {language = track.language, format = pref.subtitle_format(track.codec), default = (stream.disposition & 1) != 0, forced = (stream.disposition & 64) != 0 || forced_title, sdh = (stream.disposition & 128) != 0 || sdh_title})
+		track.score = score
 		append(&r.info.subtitles, track)
-		rank := pref.rank(order, track.language)
-		if track.kind == .Unsupported || rank == 0 {continue}
-		score := rank * 100
-		if stream.disposition & 1 != 0 {score += 1}
-		if stream.disposition & 64 != 0 {score -= 4} 	// Prefer full dialogue over forced-only tracks.
-		if stream.disposition & 128 != 0 {score -= 1}
-		if r.info.subtitle_stream < 0 ||
-		   score > best {best = score; r.info.subtitle_stream = i32(i)}
+		if score > 0 && (r.info.subtitle_stream < 0 || score > best) {
+			best = score
+			r.info.subtitle_stream = i32(i)
+		}
 	}
 	_ = reader_select_subtitle(r, r.info.subtitle_stream)
 }

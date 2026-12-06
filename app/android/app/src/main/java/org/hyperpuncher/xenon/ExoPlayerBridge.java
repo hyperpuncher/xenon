@@ -75,6 +75,9 @@ public final class ExoPlayerBridge {
 
 	private int originalDisplayModeId = -1;
 	private float appliedFrameRate = 0f;
+	private String[][] preferredSubGroups = new String[0][];
+	private boolean userSelectedSubtitle = false;
+	private int appliedAutoSubtitleScore = 0;
 
 	private void snapshotPosition(ExoPlayer p) {
 		long pos = p.getCurrentPosition();
@@ -202,6 +205,7 @@ public final class ExoPlayerBridge {
 			if (player == null) {
 				return;
 			}
+			userSelectedSubtitle = true;
 			TrackSelectionParameters.Builder builder = player.getTrackSelectionParameters()
 				.buildUpon()
 				.clearOverridesOfType(C.TRACK_TYPE_TEXT);
@@ -283,13 +287,29 @@ public final class ExoPlayerBridge {
 			.setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
 			.build();
 
+		userSelectedSubtitle = false;
+		appliedAutoSubtitleScore = 0;
+		List<String[]> subGroups = new ArrayList<>();
+		List<String> flatSubs = new ArrayList<>();
+		if (prefSubs != null) {
+			for (String group : prefSubs) {
+				if (group == null || group.isEmpty()) {
+					continue;
+				}
+				String[] aliases = group.split(",");
+				subGroups.add(aliases);
+				Collections.addAll(flatSubs, aliases);
+			}
+		}
+		preferredSubGroups = subGroups.toArray(new String[0][]);
+
 		TrackSelectionParameters.Builder trackBuilder = p.getTrackSelectionParameters().buildUpon();
 		if (prefAudio != null && prefAudio.length > 0) {
 			trackBuilder.setPreferredAudioLanguages(prefAudio);
 		}
-		if (prefSubs != null && prefSubs.length > 0) {
+		if (!flatSubs.isEmpty()) {
 			trackBuilder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false);
-			trackBuilder.setPreferredTextLanguages(prefSubs);
+			trackBuilder.setPreferredTextLanguages(flatSubs.toArray(new String[0]));
 		} else {
 			trackBuilder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true);
 		}
@@ -336,6 +356,7 @@ public final class ExoPlayerBridge {
 
 			@Override
 			public void onTracksChanged(Tracks tracks) {
+				maybeSelectBestSubtitle(p, tracks);
 				rebuildTracks(tracks);
 				updateFrameRateFromTracks(tracks);
 				safeWake();
@@ -368,6 +389,7 @@ public final class ExoPlayerBridge {
 				String sTitle = (subTitles != null && i < subTitles.length) ? subTitles[i] : "";
 				String sLang = (subLangs != null && i < subLangs.length) ? subLangs[i] : "";
 				MediaItem.SubtitleConfiguration.Builder sb = new MediaItem.SubtitleConfiguration.Builder(Uri.parse(sUrl))
+					.setId("ext:" + i)
 					.setMimeType(subtitleMimeType(sUrl));
 				if (sLang != null && !sLang.isEmpty()) {
 					sb.setLanguage(sLang);
@@ -577,13 +599,162 @@ public final class ExoPlayerBridge {
 		}
 	}
 
+	private int subtitleLanguageRank(@Nullable String language) {
+		if (language == null || language.isEmpty() || "und".equalsIgnoreCase(language)) {
+			return 0;
+		}
+		String base = language;
+		int dash = base.indexOf('-');
+		if (dash >= 0) {
+			base = base.substring(0, dash);
+		}
+		for (int i = 0; i < preferredSubGroups.length; i++) {
+			for (String code : preferredSubGroups[i]) {
+				if (base.equalsIgnoreCase(code)) {
+					return preferredSubGroups.length - i;
+				}
+			}
+		}
+		return 0;
+	}
+
+	private static boolean labelHasToken(@Nullable String label, String wanted) {
+		if (label == null || label.isEmpty()) {
+			return false;
+		}
+		int len = label.length();
+		int i = 0;
+		while (i < len) {
+			while (i < len && !Character.isLetterOrDigit(label.charAt(i))) {
+				i++;
+			}
+			int start = i;
+			while (i < len && Character.isLetterOrDigit(label.charAt(i))) {
+				i++;
+			}
+			if (i > start && label.substring(start, i).equalsIgnoreCase(wanted)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private int scoreSubtitleFormat(Format fmt) {
+		int langRank = subtitleLanguageRank(fmt.language);
+		if (langRank == 0) {
+			return 0;
+		}
+		int score = langRank * 10_000;
+		boolean forced = (fmt.selectionFlags & C.SELECTION_FLAG_FORCED) != 0
+			|| labelHasToken(fmt.label, "forced");
+		if (forced) {
+			score -= 2_000;
+		}
+		boolean external = fmt.id != null && fmt.id.startsWith("ext:");
+		if (external) {
+			score += 500;
+		}
+		String mime = fmt.sampleMimeType != null ? fmt.sampleMimeType : "";
+		switch (mime) {
+			case MimeTypes.APPLICATION_SUBRIP:
+				score += 300;
+				break;
+			case MimeTypes.TEXT_VTT:
+				score += 250;
+				break;
+			case MimeTypes.TEXT_SSA:
+				score += 200;
+				break;
+			case MimeTypes.APPLICATION_PGS:
+			case MimeTypes.APPLICATION_VOBSUB:
+			case MimeTypes.APPLICATION_DVBSUBS:
+				score -= 1_000;
+				break;
+			default:
+				break;
+		}
+		if ((fmt.selectionFlags & C.SELECTION_FLAG_DEFAULT) != 0) {
+			score += 5;
+		}
+		boolean sdh = (fmt.roleFlags & C.ROLE_FLAG_DESCRIBES_MUSIC_AND_SOUND) != 0
+			|| labelHasToken(fmt.label, "sdh")
+			|| labelHasToken(fmt.label, "cc");
+		if (sdh) {
+			score -= 10;
+		}
+		return score;
+	}
+
+	private void maybeSelectBestSubtitle(ExoPlayer p, Tracks tracks) {
+		if (userSelectedSubtitle || preferredSubGroups.length == 0) {
+			return;
+		}
+		TrackGroup bestGroup = null;
+		int bestTrackIndex = -1;
+		int bestScore = 0;
+		boolean bestSelected = false;
+		boolean anyTextSelected = false;
+		for (Tracks.Group group : tracks.getGroups()) {
+			if (group.getType() != C.TRACK_TYPE_TEXT) {
+				continue;
+			}
+			for (int i = 0; i < group.length; i++) {
+				if (group.isTrackSelected(i)) {
+					anyTextSelected = true;
+				}
+				if (!group.isTrackSupported(i)) {
+					continue;
+				}
+				int score = scoreSubtitleFormat(group.getTrackFormat(i));
+				if (score > bestScore) {
+					bestScore = score;
+					bestGroup = group.getMediaTrackGroup();
+					bestTrackIndex = i;
+					bestSelected = group.isTrackSelected(i);
+				}
+			}
+		}
+		if (bestGroup != null && bestScore > appliedAutoSubtitleScore) {
+			appliedAutoSubtitleScore = bestScore;
+			if (!bestSelected) {
+				TrackSelectionParameters params = p.getTrackSelectionParameters()
+					.buildUpon()
+					.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+					.setOverrideForType(
+						new TrackSelectionOverride(bestGroup, Collections.singletonList(bestTrackIndex))
+					)
+					.build();
+				p.setTrackSelectionParameters(params);
+			}
+		} else if (bestGroup == null && appliedAutoSubtitleScore == 0 && anyTextSelected) {
+			appliedAutoSubtitleScore = -1;
+			TrackSelectionParameters params = p.getTrackSelectionParameters()
+				.buildUpon()
+				.clearOverridesOfType(C.TRACK_TYPE_TEXT)
+				.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+				.build();
+			p.setTrackSelectionParameters(params);
+		}
+	}
+
 	private static String subtitleMimeType(String url) {
-		String lower = url.toLowerCase(Locale.US);
+		String clean = url;
+		int query = clean.indexOf('?');
+		if (query >= 0) {
+			clean = clean.substring(0, query);
+		}
+		String lower = clean.toLowerCase(Locale.US);
 		if (lower.endsWith(".ass") || lower.endsWith(".ssa")) {
 			return MimeTypes.TEXT_SSA;
 		}
 		if (lower.endsWith(".vtt")) {
 			return MimeTypes.TEXT_VTT;
+		}
+		if (lower.endsWith(".sup")) {
+			return MimeTypes.APPLICATION_PGS;
+		}
+		if (lower.endsWith(".sub")) {
+			return MimeTypes.APPLICATION_VOBSUB;
 		}
 		return MimeTypes.APPLICATION_SUBRIP;
 	}

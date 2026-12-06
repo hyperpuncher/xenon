@@ -111,8 +111,7 @@ setup_subtitles :: proc() {
 			&ui.subtitle_menu.options,
 			ui.Track_Option{track.index, label, track.kind != .Unsupported},
 		)
-		if track.index ==
-		   info.subtitle_stream {best = pref.rank(ui.preferences.subtitles, track.language)}
+		if track.index == info.subtitle_stream {best = track.score}
 	}
 	selected := startup_subtitle
 	for sub, i in sidecars {
@@ -128,9 +127,18 @@ setup_subtitles :: proc() {
 		id := FIRST_SIDECAR - i32(i)
 		append(&ui.subtitle_menu.options, ui.Track_Option{id, label, supported})
 		if startup_subtitle != -2 || !supported {continue}
-		rank := pref.rank(ui.preferences.subtitles, sub.lang)
-		if rank > 0 &&
-		   (rank > best || (rank == best && selected == -2)) {best, selected = rank, id}
+		forced, sdh := pref.subtitle_flags(sub.title)
+		score := pref.subtitle_score(
+			ui.preferences.subtitles,
+			{
+				language = sub.lang,
+				format = pref.subtitle_format(sub.url),
+				external = true,
+				forced = forced,
+				sdh = sdh,
+			},
+		)
+		if score > best {best, selected = score, id}
 	}
 	if selected <= FIRST_SIDECAR && load_sidecar(selected, info.width, info.height) {
 		configured_subtitle = info.subtitle_stream
