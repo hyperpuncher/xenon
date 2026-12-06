@@ -40,8 +40,7 @@ init :: proc(s: ^Store, directory, source: string, budget: i64 = BUDGET) -> bool
 	s.entries = make(map[[16]u8]Entry, s.allocator)
 	s.budget = budget
 	if budget < HEADER_SIZE {return false}
-	if err := os.make_directory_all(directory, {.Read_User, .Write_User, .Execute_User});
-	   err != nil && err != .Exist {return false}
+	if !storage.ensure_dir(directory, {.Read_User, .Write_User, .Execute_User}) {return false}
 	// SDL uses libc filesystem calls, which also work without Linux statx.
 	cpath := strings.clone_to_cstring(directory)
 	defer delete(cpath)
