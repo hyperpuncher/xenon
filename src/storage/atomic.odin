@@ -1,10 +1,14 @@
 package storage
 
 import "core:os"
+import "core:path/filepath"
 import "core:strings"
 
 // Keep durable writes for user state. Rebuildable caches only need atomic replacement.
 write_atomic :: proc(path: string, data: []u8, durable: bool = true) -> bool {
+	if dir := filepath.dir(path); dir != "" && dir != "." {
+		_ = os.make_directory_all(dir)
+	}
 	temporary := strings.concatenate({path, ".new"})
 	defer delete(temporary)
 	_ = os.remove(temporary)

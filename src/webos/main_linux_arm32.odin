@@ -16,7 +16,7 @@ import "core:sys/posix"
 import sdl "vendor:sdl3"
 
 APP_ID :: "org.hyperpuncher.xenon"
-LIBRARY_CONFIG :: "/media/developer/xenon/library.json"
+CONFIG_PATH :: "/media/developer/xenon/config.json"
 source: string
 audio_stream: i32 = -1
 running := true
@@ -248,11 +248,13 @@ run :: proc() -> bool {
 	   !sdl.RenderClear(renderer) ||
 	   !sdl.RenderPresent(renderer) {return false}
 	ui_initialized = true
+	ui.text_input_window = window
+	defer ui.text_input_window = nil
 	if !ui.init(renderer) {fmt.eprintln(sdl.GetError()); return false}
-	ui.load_settings()
+	ui.load_settings(CONFIG_PATH)
 	remote.start_progress()
 	if library_mode {
-		remote.start_library(LIBRARY_CONFIG)
+		remote.start_library()
 		library_dirty = true
 	}
 	last_state, last_animation_frame, last_controls_frame: u64
@@ -293,6 +295,11 @@ run :: proc() -> bool {
 				#partial switch event.type {
 				case .QUIT:
 					running = false
+				case .TEXT_INPUT:
+					if session == nil && library_mode {
+						ui.handle_text_input(string(event.text.text))
+						library_dirty = true
+					}
 				case .KEY_DOWN:
 					ui.clear_pointer()
 					handle_remote(ui.input_key(event.key.raw, event.key.key), event.key.repeat)

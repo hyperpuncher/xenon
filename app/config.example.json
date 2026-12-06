@@ -1,0 +1,6 @@
+{
+	"export_url": "nfs://192.0.2.1/data",
+	"media_root": "/media",
+	"audio": ["eng", "jpn", "kor", "None", "None", "None"],
+	"subtitles": ["eng", "rus", "None", "None", "None", "None"]
+}

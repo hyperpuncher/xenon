@@ -74,7 +74,9 @@ run_app :: proc(config_path: string = "") -> bool {
 		fmt.eprintln("continuing without vsync")
 	}
 
-	ui.load_settings()
+	ui.text_input_window = window
+	defer ui.text_input_window = nil
+	ui.load_settings(config_path)
 	if !ui.init(renderer) {
 		fmt.eprintln("cannot initialize browser UI")
 		return false
@@ -84,7 +86,7 @@ run_app :: proc(config_path: string = "") -> bool {
 	remote.start_progress()
 	defer remote.close_progress()
 
-	remote.start_library(config_path)
+	remote.start_library()
 	defer remote.close_library()
 
 	dirty := true
@@ -176,6 +178,9 @@ run_app :: proc(config_path: string = "") -> bool {
 				dirty = true
 			case .WINDOW_MOUSE_ENTER:
 				_ = sdl.HideCursor()
+			case .TEXT_INPUT:
+				ui.handle_text_input(string(event.text.text))
+				dirty = true
 			case .KEY_DOWN:
 				_ = sdl.HideCursor()
 				ui.clear_pointer()
@@ -183,6 +188,7 @@ run_app :: proc(config_path: string = "") -> bool {
 				when ODIN_PLATFORM_SUBTARGET == .Android {
 					if key == sdl.K_AC_BACK &&
 					   !event.key.repeat &&
+					   !ui.nfs_dialog_open() &&
 					   !ui.settings_open &&
 					   !ui.detail &&
 					   ui.series_index < 0 &&
@@ -192,7 +198,8 @@ run_app :: proc(config_path: string = "") -> bool {
 						break
 					}
 				}
-				ui.handle_key(key, event.key.repeat)
+				ctrl := (event.key.mod & sdl.KMOD_CTRL) != {}
+				ui.handle_key(key, event.key.repeat, ctrl)
 				dirty = true
 			case .MOUSE_WHEEL:
 				ui.library_wheel(event.wheel)

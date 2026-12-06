@@ -38,28 +38,31 @@ settings_round_trip_and_failed_replacement_preserve_the_previous_file :: proc(t:
 	assert(err == nil)
 	defer delete(root)
 	defer os.remove_all(root)
-	path := fmt.aprintf("%s/settings.json", root)
+	path := fmt.aprintf("%s/config.json", root)
 	defer delete(path)
 	config, ok := load(path)
+	defer destroy(&config)
 	testing.expect(t, ok && config == DEFAULT)
 	// Existing language-only files must keep their choices and use view defaults.
 	assert(os.write_entire_file(path, `{"audio":["kor","jpn","eng","None","None","None"]}`) == nil)
+	destroy(&config)
 	config, ok = load(path)
 	testing.expect(t, ok && config.audio[0] == .kor)
-	testing.expect(t, config.library_tab == .Movies && config.sort == .Alphabetic)
-	config.library_tab, config.sort = .Series, .Last_Played
 	set_language(&config.audio, 0, .kor)
 	set_language(&config.subtitles, 0, .rus)
+	set_nfs(&config, "nfs://192.0.2.1/data", "/media")
 	assert(save(path, config))
 	loaded, loaded_ok := load(path)
-	testing.expect(t, loaded_ok && loaded == config)
+	defer destroy(&loaded)
+	testing.expect(t, loaded_ok && loaded == config && has_nfs(loaded))
 	bytes, read_error := os.read_entire_file(path, context.allocator)
 	assert(read_error == nil)
 	defer delete(bytes)
 	testing.expect(
 		t,
-		strings.contains(string(bytes), "\"kor\""),
-		"settings must store stable language codes",
+		strings.contains(string(bytes), "\"kor\"") &&
+		strings.contains(string(bytes), "nfs://192.0.2.1/data"),
+		"config must store stable language codes and NFS settings",
 	)
 	staging := fmt.aprintf("%s.new", path)
 	defer delete(staging)
@@ -69,7 +72,26 @@ settings_round_trip_and_failed_replacement_preserve_the_previous_file :: proc(t:
 	assert(os.write_entire_file(blocker, "keep") == nil)
 	testing.expect(t, !save(path, DEFAULT))
 	preserved, preserved_ok := load(path)
+	defer destroy(&preserved)
 	testing.expect(t, preserved_ok && preserved == config)
+
+	norm_url, norm_root, norm_ok := normalize_nfs("  nfs://192.0.2.1/data ", "")
+	defer {delete(norm_url); delete(norm_root)}
+	testing.expect(t, norm_ok && norm_url == "nfs://192.0.2.1/data" && norm_root == "/")
+	norm_url2, norm_root2, norm_ok2 := normalize_nfs("192.0.2.1/data", "movies")
+	defer {delete(norm_url2); delete(norm_root2)}
+	testing.expect(t, norm_ok2 && norm_url2 == "nfs://192.0.2.1/data" && norm_root2 == "/movies")
+	_, _, bad_ok := normalize_nfs("192.0.2.1", "/")
+	testing.expect(t, !bad_ok)
+
+	state_path := fmt.aprintf("%s/state.json", root)
+	defer delete(state_path)
+	st, st_ok := load_state(state_path)
+	testing.expect(t, st_ok && st == DEFAULT_STATE)
+	st.library_tab, st.sort = .Series, .Last_Played
+	assert(save_state(state_path, st))
+	st_loaded, st_loaded_ok := load_state(state_path)
+	testing.expect(t, st_loaded_ok && st_loaded == st)
 }
 
 @(test)
@@ -78,12 +100,18 @@ invalid_settings_do_not_create_invalid_language_indices :: proc(t: ^testing.T) {
 	assert(err == nil)
 	defer delete(root)
 	defer os.remove_all(root)
-	path := fmt.aprintf("%s/settings.json", root)
+	path := fmt.aprintf("%s/config.json", root)
 	defer delete(path)
-	for data in ([]string{"{", `{"audio":[999,0,0,0,0,0]}`, `{"audio":["eng","eng","None","None","None","None"]}`, `{"library_tab":99}`, `{"sort":99}`}) {
+	for data in ([]string{"{", `{"audio":[999,0,0,0,0,0]}`, `{"audio":["eng","eng","None","None","None","None"]}`, `{"export_url":"http://bad"}`, `{"media_root":"relative"}`}) {
 		assert(os.write_entire_file(path, data) == nil)
 		config, ok := load(path)
+		defer destroy(&config)
 		testing.expect(t, !ok && config == DEFAULT, data)
+	}
+	for data in ([]string{"{", `{"library_tab":99}`, `{"sort":99}`}) {
+		assert(os.write_entire_file(path, data) == nil)
+		st, ok := load_state(path)
+		testing.expect(t, !ok && st == DEFAULT_STATE, data)
 	}
 }
 

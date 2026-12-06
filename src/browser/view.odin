@@ -340,7 +340,7 @@ layout :: proc(renderer: ^sdl.Renderer) {
 				icon_button(
 					renderer,
 					clay.ID("sort-button"),
-					SORT_ICONS[preferences.sort],
+					SORT_ICONS[view_state.sort],
 					focus == .Sort,
 				)
 				label(count_label(), 1, MUTED)
@@ -526,6 +526,7 @@ draw :: proc(renderer: ^sdl.Renderer) -> bool {
 	clay.BeginLayout()
 	layout(renderer)
 	settings_dialog(renderer)
+	nfs_dialog(renderer)
 	prefetch_posters(renderer)
 	return render_commands(renderer, clay.EndLayout(0))
 }

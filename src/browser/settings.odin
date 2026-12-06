@@ -2,44 +2,89 @@ package browser
 
 import clay "../../vendor/clay"
 import pref "../preferences"
+import "../storage"
 import "core:fmt"
 import "core:strings"
 import sdl "vendor:sdl3"
 
-preferences := pref.DEFAULT
-settings_open, settings_dirty: bool
-settings_row: int
-settings_error, settings_path: string
-save_settings: proc(config: pref.Config) -> bool
+SETTINGS_NFS_ROW :: 12
+SETTINGS_DONE_ROW :: 13
 
-load_settings :: proc() {
-	directory := sdl.GetPrefPath("hyperpuncher", "xenon")
-	if directory == nil {fmt.eprintln("settings unavailable:", sdl.GetError()); return}
-	defer sdl.free(rawptr(directory))
-	settings_path = strings.concatenate({string(cstring(directory)), "settings.json"})
-	ok: bool
-	preferences, ok = pref.load(settings_path)
-	if !ok {fmt.eprintln("invalid settings; using defaults")}
-	save_settings = proc(config: pref.Config) -> bool {return pref.save(settings_path, config)}
+preferences := pref.DEFAULT
+view_state := pref.DEFAULT_STATE
+settings_open, settings_dirty, view_state_dirty: bool
+settings_row: int
+settings_error, settings_path, state_path: string
+save_settings: proc(config: pref.Config) -> bool
+save_view_state: proc(state: pref.View_State) -> bool
+
+load_settings :: proc(explicit_path: string = "") {
+	delete(settings_path); settings_path = ""
+	if explicit_path != "" {
+		settings_path = strings.clone(explicit_path)
+	} else if path, ok := storage.app_path(.Config, "config.json"); ok {
+		settings_path = path
+	} else {
+		fmt.eprintln("config directory unavailable")
+	}
+	pref.destroy(&preferences)
+	if settings_path != "" {
+		ok: bool
+		preferences, ok = pref.load(settings_path)
+		if !ok {fmt.eprintln("invalid config; using defaults")}
+		save_settings = proc(config: pref.Config) -> bool {return pref.save(settings_path, config)}
+	} else {
+		preferences = pref.DEFAULT
+		save_settings = nil
+	}
+
+	delete(state_path); state_path = ""
+	if path, ok := storage.app_path(.State, "state.json"); ok {
+		state_path = path
+		loaded, ok_state := pref.load_state(state_path)
+		if !ok_state {fmt.eprintln("invalid state; using defaults")}
+		view_state = loaded
+		save_view_state = proc(state: pref.View_State) -> bool {return pref.save_state(
+				state_path,
+				state,
+			)}
+	} else {
+		view_state = pref.DEFAULT_STATE
+		save_view_state = nil
+	}
 	restore_library_view()
 }
 
 write_settings :: proc() -> bool {
 	if settings_dirty && save_settings != nil && !save_settings(preferences) {
-		settings_error = "Could not save settings; press Back to retry"
+		settings_error = "Could not save config; press Back to retry"
 		return false
 	}
 	settings_dirty, settings_error = false, ""
+	return true
+}
+
+write_view_state :: proc() -> bool {
+	if view_state_dirty && save_view_state != nil && !save_view_state(view_state) {
+		return false
+	}
+	view_state_dirty = false
 	if notice == LIBRARY_SAVE_ERROR {notice = ""}
 	return true
 }
 
 close_settings_store :: proc() {
-	if !write_settings() {fmt.eprintln("cannot save settings")}
+	if !write_settings() {fmt.eprintln("cannot save config")}
+	if !write_view_state() {fmt.eprintln("cannot save view state")}
+	close_nfs_dialog()
 	delete(settings_path); settings_path = ""
+	delete(state_path); state_path = ""
 	save_settings = nil
+	save_view_state = nil
+	pref.destroy(&preferences)
 	preferences = pref.DEFAULT
-	settings_open, settings_dirty, focus = false, false, .Grid
+	view_state = pref.DEFAULT_STATE
+	settings_open, settings_dirty, view_state_dirty, focus = false, false, false, .Grid
 	settings_row, settings_error = 0, ""
 }
 
@@ -67,19 +112,32 @@ settings_key :: proc(key: sdl.Keycode, repeated: bool) {
 	case sdl.K_UP:
 		settings_row = max(0, settings_row - 1)
 	case sdl.K_DOWN:
-		settings_row = min(12, settings_row + 1)
+		settings_row = min(SETTINGS_DONE_ROW, settings_row + 1)
 	case sdl.K_LEFT:
-		cycle_setting(settings_row, -1)
+		if settings_row < SETTINGS_NFS_ROW {cycle_setting(settings_row, -1)}
 	case sdl.K_RIGHT:
-		cycle_setting(settings_row, 1)
+		if settings_row < SETTINGS_NFS_ROW {cycle_setting(settings_row, 1)}
 	case sdl.K_RETURN, sdl.K_KP_ENTER:
-		if !repeated {if settings_row == 12 {finish_settings()} else {cycle_setting(settings_row, 1)}}
+		if !repeated {
+			if settings_row == SETTINGS_DONE_ROW {
+				finish_settings()
+			} else if settings_row == SETTINGS_NFS_ROW {
+				open_nfs_dialog(false)
+			} else {
+				cycle_setting(settings_row, 1)
+			}
+		}
 	}
 }
 
 settings_pointer :: proc() {
 	if clay.PointerOver(clay.ID("settings-done")) ||
 	   clay.PointerOver(clay.ID("settings-close")) {finish_settings(); return}
+	if clay.PointerOver(clay.ID("settings-nfs")) {
+		settings_row = SETTINGS_NFS_ROW
+		open_nfs_dialog(false)
+		return
+	}
 	for row in 0 ..< 12 {
 		for step, i in ([]int{-1, 1}) {
 			if clay.PointerOver(clay.ID("settings-change", u32(row * 2 + i))) {
@@ -165,19 +223,8 @@ settings_dialog :: proc(renderer: ^sdl.Renderer) {
 						layoutDirection = .TopToBottom,
 					},
 				},
-				) {label("Language Settings", 1)}
-				close := clay.ID("settings-close")
-				hovered, held := clay.PointerOver(close), pressed(close)
-				if clay.UI(close)(
-				{
-					layout = {
-						sizing = {clay.SizingFixed(44), clay.SizingFixed(44)},
-						padding = clay.PaddingAll(10),
-					},
-					backgroundColor = button_background(false, hovered, held),
-					cornerRadius = clay.CornerRadiusAll(12),
-				},
-				) {tinted_icon(renderer, .X, hovered || held ? TEXT : MUTED, 24)}
+				) {label("Settings", 1)}
+				dialog_close_button(renderer, clay.ID("settings-close"))
 			}
 			if clay.UI()(
 			{layout = {sizing = {clay.SizingGrow(), clay.SizingFit()}, childGap = 20}},
@@ -204,6 +251,44 @@ settings_dialog :: proc(renderer: ^sdl.Renderer) {
 					}
 				}
 			}
+			nfs_id := clay.ID("settings-nfs")
+			nfs_active := settings_row == SETTINGS_NFS_ROW
+			nfs_hovered := clay.PointerOver(nfs_id)
+			if clay.UI(nfs_id)(
+			{
+				layout = {
+					sizing = {clay.SizingGrow(), clay.SizingFixed(64)},
+					padding = {20, 20, 0, 0},
+					childGap = 16,
+					childAlignment = {y = .Center},
+				},
+				backgroundColor = nfs_active ? FOCUS : (nfs_hovered ? {48, 48, 48, 180} : {30, 30, 30, 255}),
+				cornerRadius = clay.CornerRadiusAll(16),
+			},
+			) {
+				label("NFS Library", 0, TEXT, .None)
+				if clay.UI()(
+				{
+					layout = {sizing = {clay.SizingGrow(), clay.SizingFit()}},
+					clip = {horizontal = true},
+				},
+				) {
+					summary :=
+						pref.has_nfs(preferences) ? fmt.tprintf("%s • %s", preferences.export_url, preferences.media_root) : "Not configured"
+					label(summary, 0, MUTED, .None)
+				}
+				if clay.UI()(
+				{
+					layout = {
+						sizing = {clay.SizingFit(), clay.SizingFit()},
+						padding = {14, 14, 6, 6},
+						childAlignment = {y = .Center},
+					},
+					backgroundColor = nfs_active || nfs_hovered ? {255, 255, 255, 28} : {255, 255, 255, 16},
+					cornerRadius = clay.CornerRadiusAll(10),
+				},
+				) {label("Edit", 0, nfs_active || nfs_hovered ? TEXT : MUTED, .None)}
+			}
 			if clay.UI()(
 			{
 				layout = {
@@ -222,18 +307,14 @@ settings_dialog :: proc(renderer: ^sdl.Renderer) {
 					},
 				},
 				) {if settings_error != "" {label(settings_error, 0, MUTED)}}
-				done := clay.ID("settings-done")
-				active, held := settings_row == 12 || clay.PointerOver(done), pressed(done)
-				if clay.UI(done)(
-				{
-					layout = {
-						sizing = {clay.SizingFixed(168), clay.SizingFixed(52)},
-						childAlignment = {x = .Center, y = .Center},
-					},
-					backgroundColor = held ? {214, 214, 214, 255} : (active ? {255, 255, 255, 255} : TEXT),
-					cornerRadius = clay.CornerRadiusAll(14),
-				},
-				) {label("Done", 0, SURFACE, .None)}
+				dialog_button(
+					clay.ID("settings-done"),
+					"Done",
+					168,
+					true,
+					settings_row == SETTINGS_DONE_ROW,
+					false,
+				)
 			}
 		}
 	}

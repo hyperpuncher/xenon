@@ -102,6 +102,10 @@ activate :: proc() {
 }
 
 back :: proc() {
+	if nfs_dlg.open {
+		if !nfs_dlg.required && !nfs_dlg.busy {close_nfs_dialog()}
+		return
+	}
 	if settings_open {finish_settings(); return}
 	if detail {detail = false; return}
 	if series_index >= 0 {
@@ -121,7 +125,12 @@ focus_below_tabs :: proc() -> Focus {
 	return sort_available() ? .Sort : .Grid
 }
 
-handle_key :: proc(key: sdl.Keycode, repeated: bool = false) {
+handle_text_input :: proc(text: string) {
+	if nfs_dlg.open {nfs_dialog_text(text)}
+}
+
+handle_key :: proc(key: sdl.Keycode, repeated: bool = false, ctrl: bool = false) {
+	if nfs_dlg.open {nfs_dialog_key(key, repeated, ctrl); return}
 	if repeated &&
 	   (key == sdl.K_ESCAPE ||
 			   key == sdl.K_AC_BACK ||

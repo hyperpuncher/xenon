@@ -67,12 +67,12 @@ library_orders_reset_selection_on_sort_changes_and_keep_episode_order :: proc(t:
 			mode: pref.Sort,
 			want: [4]int,
 		}{{.Alphabetic, {1, 6, 2, 0}}, {.Newest, {0, 2, 1, 6}}, {.Last_Played, {1, 2, 6, 0}}}) {
-		preferences.sort = sample.mode
+		view_state.sort = sample.mode
 		want := sample.want
 		refresh_items()
 		testing.expect(t, slice.equal(visible[:], want[:]), fmt.tprintf("mode: %v", sample.mode))
 	}
-	preferences.sort = .Alphabetic
+	view_state.sort = .Alphabetic
 	refresh_items()
 	for first in ([]string{"/z", "/a", "/a"}) {
 		selected = len(visible) - 1
@@ -80,11 +80,11 @@ library_orders_reset_selection_on_sort_changes_and_keep_episode_order :: proc(t:
 		testing.expect_value(t, selected, 0)
 		testing.expect_value(t, catalog.items[visible[selected]].media_path, first)
 	}
-	preferences.sort = .Alphabetic
+	view_state.sort = .Alphabetic
 	select_tab(.Series)
 	activate()
 	for mode in pref.Sort {
-		preferences.sort = mode
+		view_state.sort = mode
 		refresh_items()
 		testing.expect(t, slice.equal(visible[:], []int{5, 4}))
 	}
@@ -105,7 +105,7 @@ remote_and_pointer_sorting_save_the_tab_and_order_and_retry_failed_writes :: pro
 	assert(err == nil)
 	defer delete(root)
 	defer os.remove_all(root)
-	path := fmt.aprintf("%s/settings.json", root)
+	path := fmt.aprintf("%s/state.json", root)
 	defer delete(path)
 	append(
 		&catalog.items,
@@ -125,8 +125,11 @@ remote_and_pointer_sorting_save_the_tab_and_order_and_retry_failed_writes :: pro
 	defer sdl.DestroyRenderer(renderer)
 	assert(init(renderer))
 	defer close()
-	settings_path = strings.clone(path)
-	save_settings = proc(config: pref.Config) -> bool {return pref.save(settings_path, config)}
+	state_path = strings.clone(path)
+	save_view_state = proc(state: pref.View_State) -> bool {return pref.save_state(
+			state_path,
+			state,
+		)}
 	restore_library_view()
 	handle_key(sdl.K_UP)
 	testing.expect(t, focus == .Sort)
@@ -138,9 +141,9 @@ remote_and_pointer_sorting_save_the_tab_and_order_and_retry_failed_writes :: pro
 	handle_key(sdl.K_DOWN)
 	testing.expect(t, focus == .Sort)
 	handle_key(sdl.K_RETURN)
-	testing.expect_value(t, preferences.sort, pref.Sort.Newest)
+	testing.expect_value(t, view_state.sort, pref.Sort.Newest)
 	handle_key(sdl.K_RETURN, true)
-	testing.expect(t, preferences.sort == .Newest, "held OK must not cycle repeatedly")
+	testing.expect(t, view_state.sort == .Newest, "held OK must not cycle repeatedly")
 	handle_key(sdl.K_UP)
 	testing.expect(t, focus == .Tabs)
 	handle_key(sdl.K_DOWN)
@@ -161,28 +164,27 @@ remote_and_pointer_sorting_save_the_tab_and_order_and_retry_failed_writes :: pro
 	)
 	testing.expect(t, button.y + button.height <= rail.y, "sorting belongs above the posters")
 	point_at(t, renderer, clay.ID("sort-button"), true)
-	testing.expect_value(t, preferences.sort, pref.Sort.Last_Played)
-	saved, ok := pref.load(path)
+	testing.expect_value(t, view_state.sort, pref.Sort.Last_Played)
+	saved, ok := pref.load_state(path)
 	testing.expect(t, ok && saved.library_tab == .Series && saved.sort == .Last_Played)
-	testing.expect_value(t, saved.audio, pref.DEFAULT.audio)
 
 	staging := fmt.aprintf("%s.new", path)
 	defer delete(staging)
 	assert(os.make_directory(staging) == nil)
 	assert(os.write_entire_file(fmt.tprintf("%s/block", staging), "occupied") == nil)
 	cycle_sort()
-	testing.expect(t, settings_dirty && notice != "")
-	preserved, preserved_ok := pref.load(path)
+	testing.expect(t, view_state_dirty && notice != "")
+	preserved, preserved_ok := pref.load_state(path)
 	testing.expect(t, preserved_ok && preserved == saved)
 	assert(os.remove_all(staging) == nil)
-	assert(write_settings())
-	testing.expect(t, !settings_dirty && notice == "")
+	assert(write_view_state())
+	testing.expect(t, !view_state_dirty && notice == "")
 	close_settings_store()
-	preferences, ok = pref.load(path)
+	view_state, ok = pref.load_state(path)
 	assert(ok)
 	restore_library_view()
 	testing.expect_value(t, tab, library.Kind.Series)
-	testing.expect_value(t, preferences.sort, pref.Sort.Alphabetic)
+	testing.expect_value(t, view_state.sort, pref.Sort.Alphabetic)
 }
 
 @(test)

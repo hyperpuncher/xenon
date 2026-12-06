@@ -127,9 +127,70 @@ Sort :: enum {
 	Last_Played,
 }
 Config :: struct {
-	audio, subtitles: Priority,
-	library_tab:      Library_Tab,
-	sort:             Sort,
+	export_url, media_root: string,
+	audio, subtitles:       Priority,
+}
+
+View_State :: struct {
+	library_tab: Library_Tab,
+	sort:        Sort,
+}
+
+DEFAULT_STATE :: View_State {
+	library_tab = .Movies,
+	sort        = .Alphabetic,
+}
+
+destroy :: proc(config: ^Config) {
+	delete(config.export_url)
+	delete(config.media_root)
+	config.export_url = ""
+	config.media_root = ""
+}
+
+set_nfs :: proc(config: ^Config, export_url, media_root: string) {
+	url := strings.clone(export_url)
+	root := strings.clone(media_root)
+	delete(config.export_url)
+	delete(config.media_root)
+	config.export_url = url
+	config.media_root = root
+}
+
+has_nfs :: proc(config: Config) -> bool {
+	return(
+		strings.has_prefix(config.export_url, "nfs://") &&
+		len(config.export_url) > len("nfs://") &&
+		strings.has_prefix(config.media_root, "/") \
+	)
+}
+
+// Accept "host/export" or "nfs://host/export", defaulting empty media_root to "/".
+normalize_nfs :: proc(
+	raw_url, raw_root: string,
+	allocator := context.allocator,
+) -> (
+	export_url, media_root: string,
+	ok: bool,
+) {
+	u := strings.trim_space(raw_url)
+	if len(u) >= len("nfs://") && strings.equal_fold(u[:len("nfs://")], "nfs://") {
+		u = strings.trim_space(u[len("nfs://"):])
+	}
+	u = strings.trim_left(u, "/")
+	slash := strings.index_byte(u, '/')
+	if slash <= 0 ||
+	   slash >= len(u) - 1 ||
+	   strings.index_any(u, " \t\r\n") >= 0 {return "", "", false}
+	r := strings.trim_space(raw_root)
+	if r == "" {
+		r = "/"
+	} else if r[0] != '/' {
+		media_root = strings.concatenate({"/", r}, allocator)
+	}
+	if media_root == "" {media_root = strings.clone(r, allocator)}
+	export_url = strings.concatenate({"nfs://", u}, allocator)
+	return export_url, media_root, true
 }
 
 DEFAULT :: Config {
@@ -353,9 +414,51 @@ set_language :: proc(order: ^Priority, row: int, lang: Language) {
 	order[row] = lang
 }
 
+valid_state :: proc(state: View_State) -> bool {
+	return(
+		(state.library_tab == .Movies || state.library_tab == .Series) &&
+		state.sort >= .Alphabetic &&
+		state.sort <= .Last_Played \
+	)
+}
+
+@(private = "file")
+load_json :: proc($T: typeid, path: string, fallback: T) -> (value: T, ok, existed: bool) {
+	data, err := os.read_entire_file(path, context.allocator)
+	defer delete(data)
+	if err != nil {return fallback, err == .Not_Exist, false}
+	value = fallback
+	if uerr := json.unmarshal(data, &value, .JSON); uerr != nil {
+		if e, is_unsupported := uerr.(json.Unsupported_Type_Error); is_unsupported {
+			delete(e.field)
+		}
+		return value, false, true
+	}
+	return value, true, true
+}
+
+@(private = "file")
+save_json :: proc(path: string, value: $T) -> bool {
+	data, err := json.marshal(value, {use_enum_names = true})
+	defer delete(data)
+	return err == nil && storage.write_atomic(path, data)
+}
+
+load_state :: proc(path: string) -> (View_State, bool) {
+	state, ok, existed := load_json(View_State, path, DEFAULT_STATE)
+	if !ok || (existed && !valid_state(state)) {return DEFAULT_STATE, false}
+	return state, true
+}
+
+save_state :: proc(path: string, state: View_State) -> bool {
+	return valid_state(state) && save_json(path, state)
+}
+
 valid :: proc(config: Config) -> bool {
-	if config.library_tab != .Movies && config.library_tab != .Series {return false}
-	if config.sort < .Alphabetic || config.sort > .Last_Played {return false}
+	if config.export_url != "" &&
+	   (!strings.has_prefix(config.export_url, "nfs://") ||
+			   len(config.export_url) <= len("nfs://")) {return false}
+	if config.media_root != "" && !strings.has_prefix(config.media_root, "/") {return false}
 	for order in ([]Priority{config.audio, config.subtitles}) {
 		seen: [Language]bool
 		for lang in order {
@@ -369,17 +472,21 @@ valid :: proc(config: Config) -> bool {
 }
 
 load :: proc(path: string) -> (Config, bool) {
-	data, err := os.read_entire_file(path, context.allocator)
-	defer delete(data)
-	if err != nil {return DEFAULT, err == .Not_Exist}
-	config := DEFAULT
-	if json.unmarshal(data, &config, .JSON) != nil || !valid(config) {return DEFAULT, false}
+	config, ok, existed := load_json(Config, path, DEFAULT)
+	if !ok {
+		destroy(&config)
+		return DEFAULT, false
+	}
+	if existed && config.export_url != "" && config.media_root == "" {
+		config.media_root = strings.clone("/")
+	}
+	if existed && !valid(config) {
+		destroy(&config)
+		return DEFAULT, false
+	}
 	return config, true
 }
 
 save :: proc(path: string, config: Config) -> bool {
-	if !valid(config) {return false}
-	data, err := json.marshal(config, {use_enum_names = true})
-	defer delete(data)
-	return err == nil && storage.write_atomic(path, data)
+	return valid(config) && save_json(path, config)
 }

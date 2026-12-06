@@ -4,10 +4,9 @@ import ui "../browser"
 import "../cache"
 import "../library"
 import "../nfs"
-import "core:encoding/json"
+import pref "../preferences"
+import "../storage"
 import "core:fmt"
-import "core:os"
-import "core:path/filepath"
 import "core:strings"
 import "core:sync"
 import "core:thread"
@@ -115,69 +114,69 @@ media_url :: proc(path: string) -> string {
 	return nfs.file_url(library_config.export_url, path)
 }
 
-read_library_config_bytes :: proc(explicit_path: string) -> ([]u8, bool) {
-	if explicit_path != "" {
-		data, err := os.read_entire_file(explicit_path, context.allocator)
-		return data, err == nil
-	}
-	if pref := sdl.GetPrefPath("hyperpuncher", "xenon"); pref != nil {
-		defer sdl.free(rawptr(pref))
-		p, jerr := filepath.join({string(cstring(pref)), "library.json"}, context.allocator)
-		if jerr == nil {
-			defer delete(p)
-			if data, err := os.read_entire_file(p, context.allocator); err == nil {
-				return data, true
-			}
-		}
-	}
-	when ODIN_PLATFORM_SUBTARGET == .Android {
-		if ext := sdl.GetAndroidExternalStoragePath(); ext != nil {
-			p, jerr := filepath.join({string(ext), "library.json"}, context.allocator)
-			if jerr == nil {
-				defer delete(p)
-				if data, err := os.read_entire_file(p, context.allocator); err == nil {
-					return data, true
-				}
-			}
-		}
-	}
-	if home := os.get_env("HOME", context.allocator); home != "" {
-		defer delete(home)
-		p, jerr := filepath.join({home, ".config", "xenon", "library.json"}, context.allocator)
-		if jerr == nil {
-			defer delete(p)
-			if data, err := os.read_entire_file(p, context.allocator); err == nil {
-				return data, true
-			}
-		}
-	}
-	data, err := os.read_entire_file("library.json", context.allocator)
-	return data, err == nil
+@(private = "file")
+nfs_test: struct {
+	worker:             ^thread.Thread,
+	done:               bool,
+	ok:                 bool,
+	url, root, message: string,
 }
 
-start_library :: proc(config_path: string = "") {
+@(private = "file")
+run_nfs_test :: proc(_: ^thread.Thread) {
+	client, err := nfs.connect(nfs_test.url)
+	defer delete(err)
+	if client == nil {
+		nfs_test.message =
+			err != "" ? fmt.aprintf("Mount failed: %s", err) : strings.clone("Could not connect to NFS share")
+	} else {
+		defer nfs.nfs_destroy_context(client)
+		if entries, listed := list_nfs_entries(client, nfs_test.root); listed {
+			nfs_test.ok = true
+			nfs_test.message = fmt.aprintf("Connected (%d entries)", len(entries))
+			for entry in entries {delete(entry.name)}
+			delete(entries)
+		} else {
+			nfs_test.message = fmt.aprintf("Cannot open media root %s", nfs_test.root)
+		}
+	}
+	sync.atomic_store(&nfs_test.done, true)
+	wake_ui()
+}
+
+@(private = "file")
+close_nfs_test :: proc() {
+	if nfs_test.worker != nil {thread.destroy(nfs_test.worker)}
+	delete(nfs_test.url)
+	delete(nfs_test.root)
+	delete(nfs_test.message)
+	nfs_test = {}
+}
+
+@(private = "file")
+start_nfs_test :: proc(export_url, media_root: string) -> bool {
+	if nfs_test.worker != nil && !sync.atomic_load(&nfs_test.done) {return false}
+	close_nfs_test()
+	nfs_test.url = strings.clone(export_url)
+	nfs_test.root = strings.clone(media_root)
+	nfs_test.worker = thread.create(run_nfs_test)
+	if nfs_test.worker == nil {close_nfs_test(); return false}
+	thread.start(nfs_test.worker)
+	return true
+}
+
+@(private = "file")
+start_library_session :: proc(export_url, media_root: string) {
 	library_load = {}
-	wake_event = sdl.RegisterEvents(1)
-	ui.play_enabled, ui.async_images = true, true
-	data, ok := read_library_config_bytes(config_path)
-	if !ok {
-		ui.notice = "cannot read library.json"
-		return
-	}
-	defer delete(data)
-	if json.unmarshal(data, &library_config) != nil ||
-	   !strings.has_prefix(library_config.export_url, "nfs://") ||
-	   !strings.has_prefix(library_config.media_root, "/") {
-		ui.notice = "invalid library settings"
-		return
-	}
-	if directory := sdl.GetPrefPath("hyperpuncher", "xenon"); directory != nil {
-		path := strings.concatenate({string(cstring(directory)), "cache-v1"})
+	delete(library_config.export_url)
+	delete(library_config.media_root)
+	library_config.export_url = strings.clone(export_url)
+	library_config.media_root = strings.clone(media_root)
+	if path, ok := storage.app_path(.Cache, "cache-v1"); ok {
 		if !cache.init(&library_cache, path, library_config.export_url) {
 			fmt.eprintln("library disk cache unavailable:", path)
 		}
 		delete(path)
-		sdl.free(rawptr(directory))
 	}
 	library_load.active_catalog, library_load.has_catalog = library.read_snapshot(
 		&library_cache,
@@ -197,6 +196,28 @@ start_library :: proc(config_path: string = "") {
 	ui.catalog_loading = !library_load.has_catalog
 	ui.request_episodes = request_series
 	thread.start(library_load.worker)
+}
+
+@(private = "file")
+apply_nfs_config :: proc(export_url, media_root: string) {
+	stop_library_session()
+	ui.series_index, ui.season, ui.selected = -1, -1, 0
+	ui.detail, ui.episodes_loading = false, false
+	ui.refresh_items()
+	start_library_session(export_url, media_root)
+}
+
+start_library :: proc() {
+	library_load = {}
+	wake_event = sdl.RegisterEvents(1)
+	ui.play_enabled, ui.async_images = true, true
+	ui.nfs_test_request = start_nfs_test
+	ui.nfs_apply_config = apply_nfs_config
+	if !pref.has_nfs(ui.preferences) {
+		ui.open_nfs_dialog(required = true)
+		return
+	}
+	start_library_session(ui.preferences.export_url, ui.preferences.media_root)
 }
 
 @(private)
@@ -496,10 +517,17 @@ request_series :: proc(directory: string) -> bool {
 
 poll_library :: proc(renderer: ^sdl.Renderer, playing: bool = false) -> bool {
 	dirty := false
+	if sync.atomic_load(&nfs_test.done) {
+		ok := nfs_test.ok
+		msg := strings.clone(nfs_test.message, context.temp_allocator)
+		close_nfs_test()
+		ui.nfs_dialog_test_done(ok, msg)
+		dirty = true
+	}
 	if library_load.worker == nil &&
 	   !library_load.ready &&
 	   !library_load.episodes_ready &&
-	   !artwork.started {return false}
+	   !artwork.started {return dirty}
 	sync.mutex_lock(&library_load.mutex)
 	attach :=
 		library_load.ready &&
@@ -617,7 +645,8 @@ poll_library :: proc(renderer: ^sdl.Renderer, playing: bool = false) -> bool {
 	return dirty
 }
 
-close_library :: proc() {
+@(private = "file")
+stop_library_session :: proc() {
 	sync.atomic_store(&library_load.cancelled, true)
 	sync.mutex_lock(&library_load.mutex)
 	sync.cond_signal(&library_load.changed)
@@ -643,4 +672,11 @@ close_library :: proc() {
 	library_load = {}
 	delete(library_config.export_url); library_config.export_url = ""
 	delete(library_config.media_root); library_config.media_root = ""
+}
+
+close_library :: proc() {
+	close_nfs_test()
+	ui.nfs_test_request = nil
+	ui.nfs_apply_config = nil
+	stop_library_session()
 }

@@ -54,7 +54,8 @@ wheel_steps :: proc(event: sdl.MouseWheelEvent) -> int {
 }
 
 library_wheel :: proc(event: sdl.MouseWheelEvent) {
-	if settings_open {settings_row = clamp(settings_row + wheel_steps(event), 0, 12); clear_pointer(); return}
+	if nfs_dlg.open {return}
+	if settings_open {settings_row = clamp(settings_row + wheel_steps(event), 0, SETTINGS_DONE_ROW); clear_pointer(); return}
 	if detail || len(visible) == 0 {return}
 	steps := wheel_steps(event)
 	if steps == 0 {return}
@@ -65,6 +66,7 @@ library_wheel :: proc(event: sdl.MouseWheelEvent) {
 
 library_pointer :: proc(renderer: ^sdl.Renderer, x, y: f32, down, click: bool) {
 	if !set_pointer(renderer, x, y, down) || !click {return}
+	if nfs_dlg.open {nfs_dialog_pointer(); return}
 	if settings_open {settings_pointer(); return}
 	if clay.PointerOver(clay.ID("settings-button")) {open_settings(); return}
 	if detail {return}

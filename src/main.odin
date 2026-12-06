@@ -10,7 +10,7 @@ main :: proc() {
 		if !run_app() {os.exit(1)}
 		return
 	}
-	if len(os.args) == 3 && os.args[1] == "--library" {
+	if len(os.args) == 3 && os.args[1] == "--config" {
 		if !run_app(os.args[2]) {os.exit(1)}
 		return
 	}
@@ -19,8 +19,6 @@ main :: proc() {
 		if !browser.desktop(os.args[1], snapshot) {os.exit(1)}
 		return
 	}
-	fmt.eprintln(
-		"usage: xenon [--library <library.json> | <media-root> [--snapshot <output.png>]]",
-	)
+	fmt.eprintln("usage: xenon [--config <config.json> | <media-root> [--snapshot <output.png>]]")
 	os.exit(2)
 }

@@ -4,19 +4,18 @@ import ui "../browser"
 import "../library"
 import "../nfs"
 import "../progress"
+import "../storage"
 import "core:fmt"
 import "core:strings"
 import "core:time"
-import sdl "vendor:sdl3"
 
 watch_store: progress.Store
 watch_path: string
 
 start_progress :: proc() {
-	directory := sdl.GetPrefPath("hyperpuncher", "xenon")
-	if directory == nil {fmt.eprintln("playback positions unavailable:", sdl.GetError()); return}
-	defer sdl.free(rawptr(directory))
-	watch_path = strings.concatenate({string(cstring(directory)), "resume.json"})
+	path, ok_path := storage.app_path(.State, "resume.json")
+	if !ok_path {fmt.eprintln("playback positions unavailable"); return}
+	watch_path = path
 	ok: bool
 	watch_store, ok = progress.load(watch_path)
 	if !ok {fmt.eprintln("cannot load playback positions:", watch_path)}
@@ -58,7 +57,7 @@ save_progress :: proc(url: string, position: f64, finished: bool) -> bool {
 	progress.record(&watch_store, url, position, finished, played_at)
 	reordered :=
 		watch_store.dirty &&
-		ui.preferences.sort == .Last_Played &&
+		ui.view_state.sort == .Last_Played &&
 		ui.series_index < 0 &&
 		len(ui.visible) > 0
 	if reordered {ui.refresh_items(ui.visible[ui.selected])}

@@ -13,15 +13,15 @@ SORT_ICONS := [pref.Sort]Icon {
 LIBRARY_SAVE_ERROR :: "Could not save library settings"
 
 restore_library_view :: proc() {
-	tab = preferences.library_tab == .Series ? .Series : .Movie
+	tab = view_state.library_tab == .Series ? .Series : .Movie
 	selected, series_index, season = 0, -1, -1
 	refresh_items()
 }
 
 save_library_view :: proc() {
-	preferences.library_tab = tab == .Series ? .Series : .Movies
-	settings_dirty = true
-	if !write_settings() {notice = LIBRARY_SAVE_ERROR}
+	view_state.library_tab = tab == .Series ? .Series : .Movies
+	view_state_dirty = true
+	if !write_view_state() {notice = LIBRARY_SAVE_ERROR}
 }
 
 select_tab :: proc(kind: library.Kind) {
@@ -32,7 +32,7 @@ select_tab :: proc(kind: library.Kind) {
 }
 
 cycle_sort :: proc() {
-	preferences.sort = pref.Sort((int(preferences.sort) + 1) % len(SORT_ICONS))
+	view_state.sort = pref.Sort((int(view_state.sort) + 1) % len(SORT_ICONS))
 	selected = 0
 	refresh_items()
 	save_library_view()
@@ -49,7 +49,7 @@ sort_visible :: proc() {
 	for index in visible {
 		item := catalog.items[index]
 		keys[index].title = strings.to_lower(item.title)
-		switch preferences.sort {
+		switch view_state.sort {
 		case .Alphabetic:
 		case .Newest:
 			keys[index].stamp = item.added_at
