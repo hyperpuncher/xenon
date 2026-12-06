@@ -14,7 +14,7 @@ handle_remote :: proc(key: sdl.Keycode, repeated: bool) {
 		return
 	}
 	now := sdl.GetTicks()
-	switch ui.player_key(&controls, key, repeated, position, duration, now) {
+	switch ui.player_key(&controls, key, repeated, position, duration, now, paused) {
 	case .Back, .Stop:
 		finish_playback()
 	case .Toggle_Pause:

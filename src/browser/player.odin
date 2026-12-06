@@ -68,6 +68,38 @@ player_controls_visible :: proc(c: Player_Controls, paused, buffering: bool, now
 	return paused || buffering || c.seek_pending || active_track_menu != nil || now < c.until
 }
 
+player_wait_ms :: proc(
+	c: Player_Controls,
+	paused, buffering, visible, hidden: bool,
+	now, last_spinner_ms: u64,
+	visible_poll_ms: u64 = 0,
+) -> i32 {
+	if !hidden && c.dirty {return 0}
+	wait_ms: i32 = -1
+	clamp_wait :: proc(cur: ^i32, ms: u64) {
+		v := i32(min(ms, u64(max(i32))))
+		if cur^ < 0 || v < cur^ {cur^ = v}
+	}
+	if buffering && !hidden {
+		elapsed := now - last_spinner_ms
+		clamp_wait(&wait_ms, elapsed >= 33 ? 0 : 33 - elapsed)
+	}
+	if c.seek_pending {
+		elapsed := now - c.seek_at
+		clamp_wait(
+			&wait_ms,
+			elapsed >= PLAYER_SEEK_SETTLE_MS ? 0 : PLAYER_SEEK_SETTLE_MS - elapsed,
+		)
+	}
+	if visible && !paused && !buffering && !c.seek_pending && active_track_menu == nil {
+		clamp_wait(&wait_ms, c.until > now ? c.until - now : 0)
+	}
+	if visible && !paused && !hidden && visible_poll_ms > 0 {
+		clamp_wait(&wait_ms, visible_poll_ms)
+	}
+	return wait_ms
+}
+
 player_shown_position :: proc(c: Player_Controls, position: f64) -> f64 {
 	return c.seek_pending ? c.seek_target : max(0, position)
 }
@@ -91,6 +123,7 @@ player_key :: proc(
 	repeated: bool,
 	position, duration: f64,
 	now: u64,
+	paused: bool = false,
 ) -> Player_Action {
 	if track_key(key, repeated) {
 		player_show_controls(c, now)
@@ -101,7 +134,12 @@ player_key :: proc(
 	case sdl.K_MEDIA_STOP:
 		return repeated ? .None : .Stop
 	case sdl.K_ESCAPE, sdl.K_AC_BACK:
-		return repeated ? .None : .Back
+		if repeated {return .None}
+		if !paused && now < c.until {
+			player_hide_controls(c)
+			return .None
+		}
+		return .Back
 	case sdl.K_I:
 		if !repeated {
 			if now < c.until {player_hide_controls(c)} else {player_show_controls(c, now)}

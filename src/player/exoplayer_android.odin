@@ -171,6 +171,7 @@ exo_release :: proc(m: ^Exo_Methods) {
 	if m.bridge != nil {m.env->DeleteLocalRef(m.bridge); m.bridge = nil}
 }
 
+
 @(private = "file")
 sync_tracks :: proc(m: ^Exo_Methods) {
 	desc := jni_read_string(m.env, m.env->CallObjectMethod(m.bridge, m.get_tracks_desc))
@@ -443,24 +444,8 @@ play_platform :: proc(req: Request) -> Result {
 			controls.dirty = false
 		}
 
-		wait_ms: i32 = -1
-		if !backgrounded {
-			if buffering {
-				elapsed := sdl.GetTicks() - last_spinner_ms
-				wait_ms = elapsed >= 33 ? 0 : i32(33 - elapsed)
-			} else if controls.seek_pending {
-				elapsed := sdl.GetTicks() - controls.seek_at
-				rem :=
-					elapsed >= ui.PLAYER_SEEK_SETTLE_MS ? 0 : i32(ui.PLAYER_SEEK_SETTLE_MS - elapsed)
-				wait_ms = wait_ms < 0 ? rem : min(wait_ms, rem)
-			} else if visible {
-				wait_ms = 250
-				if now < controls.until {
-					rem := i32(controls.until - now)
-					wait_ms = min(wait_ms, rem)
-				}
-			}
-		}
+		wait_ms :=
+			backgrounded ? i32(-1) : ui.player_wait_ms(controls, paused, buffering, visible, backgrounded, sdl.GetTicks(), last_spinner_ms, visible_poll_ms = 250)
 
 		event: sdl.Event
 		if !sdl.WaitEventTimeout(&event, wait_ms) {continue}
@@ -487,6 +472,7 @@ play_platform :: proc(req: Request) -> Result {
 					last_position,
 					last_duration,
 					sdl.GetTicks(),
+					was_paused,
 				)
 				switch action {
 				case .None:

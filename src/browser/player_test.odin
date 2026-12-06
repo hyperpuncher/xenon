@@ -38,6 +38,54 @@ player_seek_debounce_and_controls_timeout :: proc(t: ^testing.T) {
 	testing.expect(t, !player_controls_visible(controls, false, false, 4400))
 	testing.expect(t, player_controls_visible(controls, true, false, 4400))
 	testing.expect(t, player_controls_visible(controls, false, true, 4400))
+
+	// Back hides visible controls while playing; second Back or Stop exits.
+	player_show_controls(&controls, 5000)
+	testing.expect_value(
+		t,
+		player_key(&controls, sdl.K_AC_BACK, false, 20, 100, 5100, false),
+		Player_Action.None,
+	)
+	testing.expect(t, !player_controls_visible(controls, false, false, 5100))
+	testing.expect_value(
+		t,
+		player_key(&controls, sdl.K_AC_BACK, false, 20, 100, 5200, false),
+		Player_Action.Back,
+	)
+	player_show_controls(&controls, 5000)
+	testing.expect_value(
+		t,
+		player_key(&controls, sdl.K_AC_BACK, false, 20, 100, 5100, true),
+		Player_Action.Back,
+	)
+	testing.expect_value(
+		t,
+		player_key(&controls, sdl.K_MEDIA_STOP, false, 20, 100, 5100, false),
+		Player_Action.Stop,
+	)
+
+	// Idle wait sleeps when paused or hidden, and polls only while playing with visible controls.
+	controls.dirty = false
+	testing.expect_value(
+		t,
+		player_wait_ms(controls, true, false, true, false, 5100, 0, 250),
+		i32(-1),
+	)
+	testing.expect_value(
+		t,
+		player_wait_ms(controls, false, false, false, false, 5100, 0, 250),
+		i32(-1),
+	)
+	testing.expect_value(
+		t,
+		player_wait_ms(controls, false, false, true, false, 5100, 0, 250),
+		i32(250),
+	)
+	testing.expect_value(
+		t,
+		player_wait_ms(controls, false, false, true, false, 7900, 0, 250),
+		i32(100),
+	)
 }
 
 @(test)

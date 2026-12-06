@@ -673,12 +673,13 @@ play_platform :: proc(req: Request) -> Result {
 					res.position,
 					res.duration,
 					now,
+					paused,
 				)
 				if sync_hold_until != 0 &&
 				   (action == .Toggle_Pause || action == .Play || action == .Pause) {
 					sync_hold_until = 0
 				}
-				apply_player_action(mpv, &controls, action, paused, now)
+				apply_player_action(mpv, action)
 			}
 			apply_track_requests(mpv, &controls)
 		}
@@ -800,22 +801,10 @@ is_gl_renderer :: proc(renderer: ^sdl.Renderer) -> bool {
 }
 
 @(private = "file")
-apply_player_action :: proc(
-	mpv: ^MPV_Handle,
-	controls: ^ui.Player_Controls,
-	action: ui.Player_Action,
-	paused: bool,
-	now: u64,
-) {
+apply_player_action :: proc(mpv: ^MPV_Handle, action: ui.Player_Action) {
 	switch action {
-	case .Stop:
+	case .Back, .Stop:
 		mpv_cmd(mpv, "stop")
-	case .Back:
-		if !paused && now < controls.until {
-			ui.player_hide_controls(controls)
-		} else {
-			mpv_cmd(mpv, "stop")
-		}
 	case .Toggle_Pause:
 		mpv_cmd(mpv, "cycle", "pause")
 	case .Play:
@@ -919,35 +908,6 @@ handle_mpv_event :: proc(
 	return false
 }
 
-@(private = "file")
-embedded_wait_ms :: proc(
-	controls: ui.Player_Controls,
-	paused, buffering, visible, hidden: bool,
-	now, last_spinner_ms: u64,
-) -> i32 {
-	if sync.atomic_load(&mpv_render_pending) || (!hidden && controls.dirty) {return 0}
-	wait_ms: i32 = -1
-	clamp_wait :: proc(cur: ^i32, ms: u64) {
-		v := i32(min(ms, u64(max(i32))))
-		if cur^ < 0 || v < cur^ {cur^ = v}
-	}
-	if buffering && !hidden {
-		elapsed := now - last_spinner_ms
-		clamp_wait(&wait_ms, elapsed >= 33 ? 0 : 33 - elapsed)
-	}
-	if controls.seek_pending {
-		elapsed := now - controls.seek_at
-		clamp_wait(
-			&wait_ms,
-			elapsed >= ui.PLAYER_SEEK_SETTLE_MS ? 0 : ui.PLAYER_SEEK_SETTLE_MS - elapsed,
-		)
-	}
-	if visible && !paused && !buffering && !controls.seek_pending && ui.active_track_menu == nil {
-		remaining := controls.until > now ? controls.until - now : 0
-		clamp_wait(&wait_ms, remaining)
-	}
-	return wait_ms
-}
 
 // Render libmpv directly into xenon's single SDL3/GLES2 window.
 @(private = "file")
@@ -1015,15 +975,8 @@ play_embedded :: proc(mpv: ^MPV_Handle, req: Request, url_cstr: cstring) -> Resu
 		hidden := ui.window_hidden(window)
 		buffering := !started
 		visible := ui.player_controls_visible(controls, paused, buffering, now)
-		wait_ms := embedded_wait_ms(
-			controls,
-			paused,
-			buffering,
-			visible,
-			hidden,
-			now,
-			last_spinner_ms,
-		)
+		wait_ms: i32 =
+			sync.atomic_load(&mpv_render_pending) ? 0 : ui.player_wait_ms(controls, paused, buffering, visible, hidden, now, last_spinner_ms)
 
 		event: sdl.Event
 		if sdl.WaitEventTimeout(&event, wait_ms) {
@@ -1059,8 +1012,9 @@ play_embedded :: proc(mpv: ^MPV_Handle, req: Request, url_cstr: cstring) -> Resu
 							res.position,
 							res.duration,
 							now,
+							paused,
 						)
-						apply_player_action(mpv, &controls, action, paused, now)
+						apply_player_action(mpv, action)
 					}
 				case .MOUSE_WHEEL:
 					if ui.active_track_menu != nil {
