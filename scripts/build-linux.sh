@@ -69,6 +69,7 @@ rm -rf "$obj"
 mkdir -p "$obj" "$out"
 odin build src -target:linux_arm64 -use-single-module -build-mode:obj "${odin_flags[@]}" -out:"$obj/xenon.o"
 clang "${target[@]}" -fuse-ld=lld "$obj"/*.o "$clay" \
-	-L"$sysroot/usr/lib" "${cross_link_flags[@]}" \
+	-L"$sysroot/opt/ffmpeg-amlogic/lib" -L"$sysroot/usr/lib" \
+	-Wl,-rpath,/opt/ffmpeg-amlogic/lib "${cross_link_flags[@]}" \
 	-lSDL3 -lSDL3_image -lSDL3_ttf -lturbojpeg -lnfs -lass -lmpv -lm \
 	-o "$out/xenon"
