@@ -206,6 +206,35 @@ audio_ranking_prioritizes_original_and_demotes_dubs_and_commentary :: proc(t: ^t
 		audio_base_score({language = "eng", title = "English main"}),
 	)
 	testing.expect(t, audio_base_score({language = "eng", dub = true, original = true}) < 0)
+	// Abbreviated markers match at word boundaries without catching unrelated names.
+	testing.expect_value(
+		t,
+		audio_score(order, {language = "ita", title = "ориг", supported = true}),
+		orig_title_ru,
+	)
+	testing.expect_value(
+		t,
+		audio_score(order, {language = "ita", title = "orig.", supported = true}),
+		orig_title_ru,
+	)
+	testing.expect(
+		t,
+		audio_score(
+			order,
+			{language = "rus", title = "дуб", default = true, supported = true},
+		) <
+		0,
+	)
+	testing.expect(
+		t,
+		audio_score(
+			order,
+			{language = "rus", title = "AC3 5.1 - Дублированный", supported = true},
+		) <
+		0,
+	)
+	testing.expect_value(t, audio_base_score({language = "rus", title = "Дубов"}), 0)
+	testing.expect_value(t, audio_base_score({language = "eng", title = "Origin"}), 0)
 }
 
 @(test)
@@ -246,6 +275,18 @@ track_labels_format_codecs_channels_and_strip_redundant_language :: proc(t: ^tes
 		{language = "en", codec = "audio/eac3", channels = 6, original = true, supported = true},
 	)
 	check(t, l, b, "English • Original", "EAC3 5.1")
+
+	l, b = audio_label(
+		{
+			language = "ita",
+			codec = "dts",
+			channels = 6,
+			title = "ориг",
+			original = true,
+			supported = true,
+		},
+	)
+	check(t, l, b, "Italian • ориг", "DTS 5.1")
 
 	l, b = audio_label({language = "eng", codec = "truehd", channels = 8, supported = false})
 	check(t, l, b, "English • Not supported", "TrueHD 7.1")

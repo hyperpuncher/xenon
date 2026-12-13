@@ -231,33 +231,50 @@ rank :: proc(order: Priority, tag: string) -> int {
 	return 0
 }
 
-// Zero-allocation UTF-8 case-insensitive substring match for lowercase needles.
-contains_fold :: proc(haystack, needle: string) -> bool {
+// Zero-allocation UTF-8 case-insensitive match for lowercase needles.
+contains_fold :: proc(haystack, needle: string, whole_word := false) -> bool {
 	if needle == "" {return true}
 	if len(haystack) < len(needle) {return false}
+	is_word :: proc(r: rune) -> bool {return unicode.is_letter(r) || unicode.is_digit(r)}
+	prev_word := false
 	for start := 0; start < len(haystack); {
-		hi := start
-		ni := 0
-		matched := true
-		for ni < len(needle) {
-			if hi >= len(haystack) {
-				matched = false
-				break
+		if !whole_word || !prev_word {
+			hi, ni := start, 0
+			matched := true
+			for ni < len(needle) {
+				if hi >= len(haystack) {
+					matched = false
+					break
+				}
+				hr, hw := utf8.decode_rune_in_string(haystack[hi:])
+				nr, nw := utf8.decode_rune_in_string(needle[ni:])
+				if unicode.to_lower(hr) != unicode.to_lower(nr) {
+					matched = false
+					break
+				}
+				hi += hw
+				ni += nw
 			}
-			hr, hw := utf8.decode_rune_in_string(haystack[hi:])
-			nr, nw := utf8.decode_rune_in_string(needle[ni:])
-			if unicode.to_lower(hr) != unicode.to_lower(nr) {
-				matched = false
-				break
+			if matched {
+				if !whole_word || hi >= len(haystack) {return true}
+				next_r, _ := utf8.decode_rune_in_string(haystack[hi:])
+				if !is_word(next_r) {return true}
 			}
-			hi += hw
-			ni += nw
 		}
-		if matched {return true}
-		_, step := utf8.decode_rune_in_string(haystack[start:])
+		r, step := utf8.decode_rune_in_string(haystack[start:])
+		if whole_word {prev_word = is_word(r)}
 		start += max(step, 1)
 	}
 	return false
+}
+
+title_is_original :: proc(title: string) -> bool {
+	return(
+		contains_fold(title, "original") ||
+		contains_fold(title, "orig", whole_word = true) ||
+		contains_fold(title, "оригинал") ||
+		contains_fold(title, "ориг", whole_word = true) \
+	)
 }
 
 Audio_Candidate :: struct {
@@ -282,12 +299,11 @@ audio_base_score :: proc(candidate: Audio_Candidate) -> int {
 	   contains_fold(candidate.title, "тифло") {return -10_000}
 	if candidate.dub ||
 	   contains_fold(candidate.title, "dub") ||
-	   contains_fold(candidate.title, "дубляж") ||
+	   contains_fold(candidate.title, "дубл") ||
+	   contains_fold(candidate.title, "дуб", whole_word = true) ||
 	   contains_fold(candidate.title, "mvo") ||
 	   contains_fold(candidate.title, "dvo") {return -100}
-	if candidate.original ||
-	   contains_fold(candidate.title, "original") ||
-	   contains_fold(candidate.title, "оригинал") {return 1_000}
+	if candidate.original || title_is_original(candidate.title) {return 1_000}
 	if candidate.original_language != "" {
 		track_lang := language(candidate.language)
 		orig_lang := language(candidate.original_language)

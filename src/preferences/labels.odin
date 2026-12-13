@@ -391,9 +391,7 @@ audio_label :: proc(
 	b := strings.builder_make(0, 48, allocator)
 	title := clean_audio_title(info.title, info.language)
 	append_primary(&b, language_name(info.language), title, info.track_num)
-	if info.original &&
-	   !contains_fold(title, "original") &&
-	   !contains_fold(title, "оригинал") {
+	if info.original && !title_is_original(title) {
 		append_part(&b, "Original")
 	}
 	append_part(&b, title)
