@@ -622,17 +622,9 @@ play_platform :: proc(req: Request) -> Result {
 		_ = mpv_set_option_string(mpv, "target-peak", "1000")
 	}
 
-	if alang := strings.join(
-		pref.codes(ui.preferences.audio, context.temp_allocator),
-		",",
-		context.temp_allocator,
-	); alang != "" {
-		_ = mpv_set_option_string(
-			mpv,
-			"alang",
-			strings.clone_to_cstring(alang, context.temp_allocator),
-		)
-	}
+	// Defer audio track selection until FILE_LOADED so mpv does not open
+	// an unwanted default track and switch passthrough formats immediately.
+	_ = mpv_set_option_string(mpv, "aid", "no")
 	if slang := strings.join(
 		pref.codes(ui.preferences.subtitles, context.temp_allocator),
 		",",
