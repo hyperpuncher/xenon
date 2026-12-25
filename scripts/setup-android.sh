@@ -69,7 +69,7 @@ fetch_tar() {
 while read -r destination checksum url; do
 	[[ -n "$destination" && "$destination" != \#* ]] || continue
 	case "$destination" in
-	src/SDL | src/SDL_ttf | src/SDL_ttf/external/* | src/SDL_image | src/SDL_image/external/* | src/libnfs)
+	src/SDL | src/SDL_ttf | src/SDL_ttf/external/* | src/SDL_image | src/SDL_image/external/*)
 		fetch_tar "$destination" "$checksum" "$url"
 		;;
 	odin)
@@ -115,7 +115,6 @@ for abi in "${ANDROID_ABIS[@]}"; do
 	cp -L "$build_dir/SDL/libSDL3.so" "$runtime_dir/libSDL3.so"
 	cp -L "$build_dir/SDL_ttf/libSDL3_ttf.so" "$runtime_dir/libSDL3_ttf.so"
 	cp -L "$build_dir/SDL_image/libSDL3_image.so" "$runtime_dir/libSDL3_image.so"
-	cp -L "$build_dir/libnfs/lib/libnfs.so" "$runtime_dir/libnfs.so"
 	"$android_strip" --strip-unneeded "$runtime_dir"/*.so
 done
 

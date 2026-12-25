@@ -33,7 +33,6 @@ public class XenonActivity extends SDLActivity {
 			"SDL3",
 			"SDL3_ttf",
 			"SDL3_image",
-			"nfs",
 			"main",
 		};
 	}

@@ -66,5 +66,5 @@ odin build src -target:linux_arm64 -use-single-module -build-mode:obj "${odin_fl
 clang "${target[@]}" -fuse-ld=lld "$obj"/*.o \
 	-L"$sysroot/opt/ffmpeg-amlogic/lib" -L"$sysroot/usr/lib" \
 	-Wl,-rpath,/opt/ffmpeg-amlogic/lib "${cross_link_flags[@]}" \
-	-lSDL3 -lSDL3_image -lSDL3_ttf -lturbojpeg -lnfs -lass -lmpv -lm \
+	-lSDL3 -lSDL3_image -lSDL3_ttf -lturbojpeg -lass -lmpv -lm \
 	-o "$out/xenon"

@@ -63,7 +63,7 @@ build_abi() {
 	"$odin_bin" build src -target:"$odin_target" -subtarget:android -minimum-os-version:"$ANDROID_API" \
 		-build-mode:shared -no-entry-point \
 		"${abi_odin_flags[@]}" -source-code-locations:filename -vet \
-		-extra-linker-flags:"-L$runtime_dir -lSDL3 -lSDL3_ttf -lSDL3_image -lnfs -llog -landroid" \
+		-extra-linker-flags:"-L$runtime_dir -lSDL3 -lSDL3_ttf -lSDL3_image -llog -landroid" \
 		-out:"$jnilibs/libmain.so"
 
 	if [[ "$profile" == release ]]; then

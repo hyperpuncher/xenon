@@ -10,6 +10,5 @@ cc="$sdk/bin/arm-webos-linux-gnueabi-gcc"
 cxx="$sdk/bin/arm-webos-linux-gnueabi-g++"
 sysroot="$sdk/arm-webos-linux-gnueabi/sysroot"
 ffmpeg="$WEBOS_TOOLCHAIN/subtitles/ffmpeg"
-nfs="$WEBOS_TOOLCHAIN/nfs"
 subtitle_libs="$WEBOS_TOOLCHAIN/subtitles/install"
 cpu=(-march=armv7-a -mfpu=neon -mfloat-abi=softfp)

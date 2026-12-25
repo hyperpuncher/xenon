@@ -11,6 +11,5 @@ src/SDL_ttf/external/harfbuzz a448dd6c22d8e1e1cf39438c662251c1f97f810b8780eed4a6
 src/SDL_image 081f583c499b34e0b573d84b7e13cdb6f74328eb35510e1a38504f22a20f7ebb https://github.com/libsdl-org/SDL_image/releases/download/release-3.4.10/SDL3_image-3.4.10.tar.gz
 src/SDL_image/external/libwebp e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564 https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz
 src/ffmpeg 0aa2b1de2a5698b20a23e93d539a9a8e82ca0117496c5bdf05d198805f42bb3b https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/946fcce07b6dcd0331c8cc609192aeff5e1924f8
-src/libnfs 4372dfab0655d9ef2b68e7f3878e5284a133e7f5740d3c7a0bdba610619d6e1f https://codeload.github.com/sahlberg/libnfs/tar.gz/504caa8c1c249da799b4a3bf88419f10b650e75b
 src/libass 0f9f1df8079142305f7fdd2fbacf7561987aa6cd06f6facb9a8823089c1dd94c https://codeload.github.com/libass/libass/tar.gz/00fe2ec7ae677b7568fbbcbcbcb67d34bb4292a3
 src/fribidi 3e8c03cf8182ff3570a3696c7efd3c456f1fcf288a509b588abe67fc2ff4f630 https://codeload.github.com/fribidi/fribidi/tar.gz/15393e4937aa95bcf865d92143735746aeb654fa

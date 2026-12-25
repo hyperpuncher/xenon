@@ -6,7 +6,7 @@ pkgdesc='lightweight native NFS media browser and HDR10 player'
 arch=('x86_64' 'aarch64')
 url='https://github.com/hyperpuncher/xenon'
 license=('Zlib AND ISC AND OFL-1.1')
-depends=('glibc' 'hicolor-icon-theme' 'libass' 'libjpeg-turbo' 'libnfs' 'mpv'
+depends=('glibc' 'hicolor-icon-theme' 'libass' 'libjpeg-turbo' 'mpv'
 	'sdl3' 'sdl3_image' 'sdl3_ttf')
 provides=("xenon=$pkgver")
 conflicts=('xenon')
