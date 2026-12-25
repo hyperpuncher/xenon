@@ -898,7 +898,7 @@ apply_track_requests :: proc(mpv: ^MPV_Handle, controls: ^ui.Player_Controls) {
 	}
 }
 
-@(private = "file")
+@(private)
 handle_mpv_event :: proc(
 	mpv: ^MPV_Handle,
 	ev: ^MPV_Event,
@@ -947,6 +947,10 @@ handle_mpv_event :: proc(
 	case .PLAYBACK_RESTART:
 		if !started^ {
 			started^ = true
+			controls.dirty = true
+		} else if paused^ {
+			// Seeking while paused queues a new frame without VOCTRL_REDRAW, so
+			// mpv's DRM swapchain holds the commit until a redraw flushes it.
 			controls.dirty = true
 		}
 	case .FILE_LOADED:

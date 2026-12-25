@@ -1,6 +1,7 @@
 #+test
 package player
 
+import ui "../browser"
 import "core:testing"
 
 @(test)
@@ -37,4 +38,28 @@ report_progress_filters_unknown_positions_and_marks_finished :: proc(t: ^testing
 	report_progress(req, -1, 0, eof = true)
 	testing.expect_value(t, state.calls, 3)
 	testing.expect(t, state.finished)
+}
+
+@(test)
+paused_playback_restart_marks_controls_dirty :: proc(t: ^testing.T) {
+	req: Request
+	res: Result
+	controls: ui.Player_Controls
+	started := false
+	paused := false
+	ev := MPV_Event {
+		event_id = .PLAYBACK_RESTART,
+	}
+
+	testing.expect(t, !handle_mpv_event(nil, &ev, req, &res, &controls, &started, &paused, true))
+	testing.expect(t, started)
+	testing.expect(t, controls.dirty)
+
+	controls.dirty = false
+	testing.expect(t, !handle_mpv_event(nil, &ev, req, &res, &controls, &started, &paused, true))
+	testing.expect(t, !controls.dirty)
+
+	paused = true
+	testing.expect(t, !handle_mpv_event(nil, &ev, req, &res, &controls, &started, &paused, true))
+	testing.expect(t, controls.dirty)
 }

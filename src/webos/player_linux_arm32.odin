@@ -296,6 +296,7 @@ poll_player :: proc() -> bool {
 			if !ok {play_error = "native seek failed"; return false}
 		}
 		if seeking_decoder {
+			temporarily_playing = paused
 			last_play = 0
 			seeking_decoder = false
 			fmt.printf(
@@ -328,7 +329,7 @@ poll_player :: proc() -> bool {
 			save_playback_progress()
 		}
 		if temporarily_playing {
-			// A fresh decoder needs one presented frame before restoring pause.
+			// A fresh or seeked decoder needs one presented frame before restoring pause.
 			if paused {_ = pause(api)}
 			temporarily_playing = false
 		}
