@@ -6,6 +6,7 @@ import "core:os"
 import "core:slice"
 import "core:testing"
 import "core:thread"
+import "core:time"
 
 @(test)
 original_bytes_survive_restart_and_source_versions_do_not_mix :: proc(t: ^testing.T) {
@@ -55,6 +56,8 @@ cache_evicts_old_data_instead_of_growing_past_the_budget :: proc(t: ^testing.T) 
 	version := Version{4, 1}
 	assert(put(&s, "/a.jpg", version, []u8{1, 2, 3, 4}))
 	assert(put(&s, "/b.nfo", version, []u8{5, 6, 7, 8}))
+	// Advance past Linux coarse filesystem timestamp ticks so futimens orders /a.jpg after /b.nfo.
+	time.sleep(15 * time.Millisecond)
 	data, found := get(&s, "/a.jpg", version)
 	assert(found)
 	delete(data)
@@ -63,10 +66,11 @@ cache_evicts_old_data_instead_of_growing_past_the_budget :: proc(t: ^testing.T) 
 	assert(init(&s, root, "server", budget = 40))
 	assert(put(&s, "/c.jpg", version, []u8{9, 10, 11, 12}))
 	data, found = get(&s, "/b.nfo", version)
+	defer delete(data)
 	testing.expect(t, !found && data == nil, "a recent cache hit must survive eviction")
-	data, found = get(&s, "/a.jpg", version)
-	testing.expect(t, found && data[0] == 1)
-	delete(data)
+	a_data, a_found := get(&s, "/a.jpg", version)
+	defer delete(a_data)
+	testing.expect(t, a_found && len(a_data) == 4 && a_data[0] == 1)
 	files, list_error := os.read_all_directory_by_path(root, context.allocator)
 	assert(list_error == nil)
 	defer os.file_info_slice_delete(files, context.allocator)
