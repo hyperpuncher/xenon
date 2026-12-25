@@ -10,19 +10,13 @@ project_packages := "browser,cache,library,main,nfs,playback,player,preferences,
 default:
 	@just --list
 
-# Build the local Clay static archive when clay.h changes.
-[group('build')]
-clay:
-	bash scripts/build-clay.sh
-
 [group('dev')]
 fmt:
 	odinfmt src -w
-	odinfmt vendor/clay -w
 	shfmt -w scripts packaging
 
 [group('dev')]
-check: clay
+check:
 	odin check src {{vet_flags}} -vet-packages:{{project_packages}}
 	odin check src/catalog {{vet_flags}}
 	odin check src/probe {{vet_flags}}
@@ -79,7 +73,7 @@ catalog root:
 	odin run src/catalog -out:build/catalog -- {{quote(root)}}
 
 [group('dev')]
-test: clay
+test:
 	mkdir -p build
 	odin test src -all-packages {{vet_flags}} -vet-packages:{{project_packages}} -out:build/xenon-test -define:ODIN_TEST_THREADS=1 -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
 	odin test src/webos {{vet_flags}} -out:build/native-request-test -define:ODIN_TEST_THREADS=1 -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true

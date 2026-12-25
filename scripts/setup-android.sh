@@ -9,7 +9,7 @@ done
 
 source scripts/android-env.sh
 root="$ANDROID_TOOLCHAIN"
-stamp=$(sha256sum "$0" scripts/android-env.sh scripts/android/CMakeLists.txt scripts/toolchain.sources patches/odin-arm32-softfp.patch src/native/clay.c vendor/clay/clay.h | sha256sum | cut -d' ' -f1)
+stamp=$(sha256sum "$0" scripts/android-env.sh scripts/android/CMakeLists.txt scripts/toolchain.sources patches/odin-arm32-softfp.patch | sha256sum | cut -d' ' -f1)
 if [[ -f "$root/ready-$stamp" && -x "$android_odin_arm32" ]]; then exit 0; fi
 
 find_sdk_tool() {
@@ -117,7 +117,6 @@ for abi in "${ANDROID_ABIS[@]}"; do
 	cp -L "$build_dir/SDL_image/libSDL3_image.so" "$runtime_dir/libSDL3_image.so"
 	cp -L "$build_dir/libnfs/lib/libnfs.so" "$runtime_dir/libnfs.so"
 	"$android_strip" --strip-unneeded "$runtime_dir"/*.so
-	cp -L "$build_dir/libclay.a" "$runtime_dir/libclay.a"
 done
 
 touch "$root/ready-$stamp"

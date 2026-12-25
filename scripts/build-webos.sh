@@ -18,14 +18,13 @@ work=build/webos-obj/$profile
 # Start with an empty package so removed dependencies cannot remain in it.
 if [[ -d $stage ]]; then trash -- "$stage"; fi
 mkdir -p "$work" "$stage/lib" "$stage/licenses"
-bash scripts/build-clay.sh "$work" "$work/clay.a" "$cc" "$sdk/bin/arm-webos-linux-gnueabi-ar" "${cpu[@]}"
 "$compiler" build src/webos -target:linux_arm32 -microarch:cortex-a9 -build-mode:obj \
 	-use-single-module -out:"$work/xenon.o" "${odin_flags[@]}" -source-code-locations:filename -vet
 "$cxx" -shared -fPIC -std=c++11 -O2 "${cpu[@]}" \
 	-I"$sysroot/usr/include/starfish-media-pipeline" vendor/starfish/StarfishMediaAPIs_C.cpp \
 	-lplayerAPIs -Wl,-soname,libplayerAPIs_C.so -o "$stage/lib/libplayerAPIs_C.so"
 read -r -a libs <<<"$("$sdk/bin/pkg-config" --libs luna-service2 glib-2.0 wayland-client)"
-"$cxx" "$work/xenon.o" "$work/clay.a" "${cpu[@]}" -L"$ffmpeg/lib" -L"$nfs/lib" \
+"$cxx" "$work/xenon.o" "${cpu[@]}" -L"$ffmpeg/lib" -L"$nfs/lib" \
 	-L"$stage/lib" -L"$platform/runtime" -L"$subtitle_libs/lib" -lass -lfribidi -lharfbuzz -lfreetype -lavformat -lavcodec -lavutil -lnfs \
 	-lplayerAPIs_C -lturbojpeg -l:libSDL3.so.0 -l:libSDL3_image.so.0 -l:libSDL3_ttf.so.0 -lAcbAPI "${libs[@]}" -lm -lpthread -ldl -lrt -latomic \
 	-Wl,--exclude-libs,ALL -Wl,-rpath-link,"$sysroot/usr/lib" -Wl,--allow-shlib-undefined \
