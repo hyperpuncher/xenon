@@ -13,6 +13,7 @@ import "core:path/filepath"
 import "core:strings"
 import "core:sync"
 import "core:sys/posix"
+import "core:terminal"
 import sdl "vendor:sdl3"
 
 APP_ID :: "org.hyperpuncher.xenon"
@@ -105,7 +106,10 @@ register_app :: proc() -> bool {
 	)
 }
 
-signal_stop :: proc "c" (_: posix.Signal) {sync.atomic_store(&interrupted, 1)}
+signal_stop :: proc "contextless" (_: rawptr) -> bool {
+	sync.atomic_store(&interrupted, 1)
+	return true
+}
 
 write_state :: proc(closed: bool = false) {
 	title := ""
@@ -156,11 +160,8 @@ finish_playback :: proc() {
 }
 
 run :: proc() -> bool {
-	action := posix.sigaction_t {
-		sa_handler = signal_stop,
-	}
-	if posix.sigaction(.SIGTERM, &action, nil) != .OK ||
-	   posix.sigaction(.SIGINT, &action, nil) != .OK {return false}
+	if !terminal.set_termination_handler(signal_stop, nil) {return false}
+	defer terminal.set_termination_handler(nil, nil)
 	if len(os.args) > 1 {
 		if value, err := json.parse(os.args[1]); err == .None {
 			if root, ok := value.(json.Object); ok {
