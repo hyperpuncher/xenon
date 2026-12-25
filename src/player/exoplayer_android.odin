@@ -130,7 +130,7 @@ exo_acquire :: proc() -> (m: Exo_Methods, ok: bool) {
 	m.play = env->GetMethodID(
 		cls,
 		"play",
-		"(Ljava/lang/String;J[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;)V",
+		"(Ljava/lang/String;J[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;)V",
 	)
 	m.pause = env->GetMethodID(cls, "pause", "()V")
 	m.resume = env->GetMethodID(cls, "resume", "()V")
@@ -173,7 +173,22 @@ exo_release :: proc(m: ^Exo_Methods) {
 
 
 @(private = "file")
-sync_tracks :: proc(m: ^Exo_Methods) {
+Exo_Track_Auto :: struct {
+	user_audio:  bool,
+	user_sub:    bool,
+	audio_score: int,
+	sub_score:   int,
+}
+
+@(private = "file")
+exo_select_track :: proc(m: ^Exo_Methods, method: android.jmethodID, id: i32) {
+	arg := [1]android.jvalue{{i = android.jint(id)}}
+	m.env->CallVoidMethodA(m.bridge, method, raw_data(arg[:]))
+	_ = jni_clear_exception(m.env)
+}
+
+@(private = "file")
+sync_tracks :: proc(m: ^Exo_Methods, auto: ^Exo_Track_Auto) {
 	desc := jni_read_string(m.env, m.env->CallObjectMethod(m.bridge, m.get_tracks_desc))
 	defer delete(desc)
 	_ = jni_clear_exception(m.env)
@@ -181,11 +196,19 @@ sync_tracks :: proc(m: ^Exo_Methods) {
 	ui.clear_track_menu(&ui.audio_menu)
 	ui.clear_track_menu(&ui.subtitle_menu)
 
+	best_audio_id: i32 = -1
+	best_audio_score := min(int)
+	best_audio_selected := false
+	best_sub_id: i32 = -1
+	best_sub_score := 0
+	best_sub_selected := false
+	any_sub_selected := false
+
 	it := desc
 	for line in strings.split_lines_iterator(&it) {
 		if line == "" {continue}
 		parts := strings.split(line, "	", context.temp_allocator)
-		if len(parts) < 8 {continue}
+		if len(parts) < 11 {continue}
 		kind := parts[0]
 		id, ok_id := strconv.parse_int(parts[1])
 		if !ok_id {continue}
@@ -194,12 +217,16 @@ sync_tracks :: proc(m: ^Exo_Methods) {
 
 		if kind == "a" {
 			ch, _ := strconv.parse_int(parts[6])
+			is_default := parts[7] == "1"
+			commentary := parts[8] == "1"
+			visual_impaired := parts[9] == "1"
+			title := parts[10]
 			label, badge := pref.audio_label(
 				{
 					language = parts[4],
 					codec = parts[5],
 					channels = ch,
-					title = parts[7],
+					title = title,
 					track_num = len(ui.audio_menu.options) + 1,
 					supported = supported,
 				},
@@ -214,16 +241,41 @@ sync_tracks :: proc(m: ^Exo_Methods) {
 				},
 			)
 			if selected {ui.audio_menu.selected = i32(id)}
-		} else if kind == "s" && len(parts) >= 10 {
+			if supported {
+				score := pref.audio_score(
+					ui.preferences.audio,
+					{
+						language = parts[4],
+						title = title,
+						default = is_default,
+						commentary = commentary,
+						visual_impaired = visual_impaired,
+						supported = true,
+					},
+				)
+				if best_audio_id < 0 || score > best_audio_score {
+					best_audio_score = score
+					best_audio_id = i32(id)
+					best_audio_selected = selected
+				}
+			}
+		} else if kind == "s" && len(parts) >= 12 {
+			external := parts[6] == "1"
+			is_default := parts[7] == "1"
+			forced := parts[8] == "1"
+			sdh := parts[9] == "1"
+			commentary := parts[10] == "1"
+			title := parts[11]
+			forced_title, sdh_title, comm_title := pref.subtitle_flags(title)
 			label, badge := pref.subtitle_label(
 				{
 					language = parts[4],
 					codec = parts[5],
 					track_num = len(ui.subtitle_menu.options) + 1,
-					external = parts[6] == "1",
-					forced = parts[7] == "1",
-					sdh = parts[8] == "1",
-					title = parts[9],
+					external = external,
+					forced = forced || forced_title,
+					sdh = sdh || sdh_title,
+					title = title,
 					supported = supported,
 				},
 			)
@@ -236,7 +288,50 @@ sync_tracks :: proc(m: ^Exo_Methods) {
 					supported = supported,
 				},
 			)
-			if selected {ui.subtitle_menu.selected = i32(id)}
+			if selected {
+				ui.subtitle_menu.selected = i32(id)
+				any_sub_selected = true
+			}
+			if supported {
+				score := pref.subtitle_score(
+					ui.preferences.subtitles,
+					{
+						language = parts[4],
+						format = pref.subtitle_format(parts[5]),
+						external = external,
+						default = is_default,
+						forced = forced || forced_title,
+						sdh = sdh || sdh_title,
+						commentary = commentary || comm_title,
+					},
+				)
+				if score > best_sub_score {
+					best_sub_score = score
+					best_sub_id = i32(id)
+					best_sub_selected = selected
+				}
+			}
+		}
+	}
+
+	if !auto.user_audio && best_audio_id >= 0 && best_audio_score > auto.audio_score {
+		auto.audio_score = best_audio_score
+		if !best_audio_selected {
+			exo_select_track(m, m.select_audio, best_audio_id)
+			ui.audio_menu.selected = best_audio_id
+		}
+	}
+	if !auto.user_sub {
+		if best_sub_id >= 0 && best_sub_score > auto.sub_score {
+			auto.sub_score = best_sub_score
+			if !best_sub_selected {
+				exo_select_track(m, m.select_subtitle, best_sub_id)
+				ui.subtitle_menu.selected = best_sub_id
+			}
+		} else if best_sub_id < 0 && auto.sub_score == 0 && any_sub_selected {
+			auto.sub_score = -1
+			exo_select_track(m, m.select_subtitle, -1)
+			ui.subtitle_menu.selected = -1
 		}
 	}
 }
@@ -326,40 +421,20 @@ play_platform :: proc(req: Request) -> Result {
 	jsub_urls := jni_make_string_array(m.env, sub_urls)
 	jsub_titles := jni_make_string_array(m.env, sub_titles)
 	jsub_langs := jni_make_string_array(m.env, sub_langs)
-	lang_groups :: proc(order: pref.Priority) -> []string {
-		groups := make([dynamic]string, 0, len(order), context.temp_allocator)
-		for lang in order {
-			if lang == .None {continue}
-			single := pref.Priority{lang, .None, .None, .None, .None, .None}
-			joined := strings.join(
-				pref.codes(single, context.temp_allocator),
-				",",
-				context.temp_allocator,
-			)
-			if joined != "" {append(&groups, joined)}
-		}
-		return groups[:]
-	}
-	jpref_audio := jni_make_string_array(m.env, lang_groups(ui.preferences.audio))
-	jpref_subs := jni_make_string_array(m.env, lang_groups(ui.preferences.subtitles))
 	defer {
 		if jurl != nil {m.env->DeleteLocalRef(jurl)}
 		if jsub_urls != nil {m.env->DeleteLocalRef(jsub_urls)}
 		if jsub_titles != nil {m.env->DeleteLocalRef(jsub_titles)}
 		if jsub_langs != nil {m.env->DeleteLocalRef(jsub_langs)}
-		if jpref_audio != nil {m.env->DeleteLocalRef(jpref_audio)}
-		if jpref_subs != nil {m.env->DeleteLocalRef(jpref_subs)}
 	}
 
 	start_ms := android.jlong(max(f64(0), req.start_sec) * 1000.0)
-	args := [7]android.jvalue {
+	args := [5]android.jvalue {
 		{l = jurl},
 		{j = start_ms},
 		{l = jsub_urls},
 		{l = jsub_titles},
 		{l = jsub_langs},
-		{l = jpref_audio},
-		{l = jpref_subs},
 	}
 	m.env->CallVoidMethodA(m.bridge, m.play, raw_data(args[:]))
 	if jni_clear_exception(m.env) {
@@ -370,6 +445,9 @@ play_platform :: proc(req: Request) -> Result {
 	ui.player_show_controls(&controls, sdl.GetTicks())
 
 	last_tracks_ver: i64 = -1
+	track_auto := Exo_Track_Auto {
+		audio_score = min(int),
+	}
 	last_position: f64 = max(0, req.start_sec)
 	last_duration: f64 = 0
 	last_sec_drawn: i64 = -1
@@ -395,6 +473,7 @@ play_platform :: proc(req: Request) -> Result {
 
 	active := true
 	for active && ui.running {
+		free_all(context.temp_allocator)
 		now := sdl.GetTicks()
 
 		if target, due := ui.player_take_due_seek(&controls, now); due {
@@ -407,16 +486,14 @@ play_platform :: proc(req: Request) -> Result {
 		}
 
 		if req_id, has_req := ui.take_track_request(&ui.audio_menu); has_req {
-			arg := [1]android.jvalue{{i = android.jint(req_id)}}
-			m.env->CallVoidMethodA(m.bridge, m.select_audio, raw_data(arg[:]))
-			_ = jni_clear_exception(m.env)
+			track_auto.user_audio = true
+			exo_select_track(&m, m.select_audio, req_id)
 			ui.audio_menu.selected = req_id
 			controls.dirty = true
 		}
 		if req_id, has_req := ui.take_track_request(&ui.subtitle_menu); has_req {
-			arg := [1]android.jvalue{{i = android.jint(req_id)}}
-			m.env->CallVoidMethodA(m.bridge, m.select_subtitle, raw_data(arg[:]))
-			_ = jni_clear_exception(m.env)
+			track_auto.user_sub = true
+			exo_select_track(&m, m.select_subtitle, req_id)
 			ui.subtitle_menu.selected = req_id
 			controls.dirty = true
 		}
@@ -433,7 +510,7 @@ play_platform :: proc(req: Request) -> Result {
 
 		if tracks_ver != last_tracks_ver {
 			last_tracks_ver = tracks_ver
-			sync_tracks(&m)
+			sync_tracks(&m, &track_auto)
 			controls.dirty = true
 		}
 
