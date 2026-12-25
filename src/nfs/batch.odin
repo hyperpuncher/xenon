@@ -6,17 +6,6 @@ import "core:strings"
 import "core:sync"
 import "core:sys/posix"
 
-NFS_Callback :: #type proc "c" (status: c.int, client: ^NFS_Context, data, private: rawptr)
-foreign import libnfs "system:nfs"
-foreign libnfs {
-	nfs_open_async :: proc(_: ^NFS_Context, _: cstring, _: c.int, _: NFS_Callback, _: rawptr) -> c.int ---
-	nfs_read_async :: proc(_: ^NFS_Context, _: ^NFS_File, _: rawptr, _: c.size_t, _: NFS_Callback, _: rawptr) -> c.int ---
-	nfs_close_async :: proc(_: ^NFS_Context, _: ^NFS_File, _: NFS_Callback, _: rawptr) -> c.int ---
-	nfs_get_fd :: proc(_: ^NFS_Context) -> c.int ---
-	nfs_which_events :: proc(_: ^NFS_Context) -> c.int ---
-	nfs_service :: proc(_: ^NFS_Context, _: c.int) -> c.int ---
-}
-
 Read_Request :: struct {
 	path:  string,
 	size:  u64,

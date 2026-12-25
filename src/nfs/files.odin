@@ -4,27 +4,6 @@ import "core:c"
 import "core:net"
 import "core:strings"
 
-NFS_Dir :: struct {}
-// Prefix only. Entries belong to libnfs and must not be allocated by Odin.
-NFS_Dirent :: struct {
-	next:         ^NFS_Dirent,
-	name:         cstring,
-	inode:        u64,
-	type, mode:   u32,
-	size:         u64,
-	atime, mtime: struct {
-		sec, usec: c.long,
-	},
-}
-foreign import libnfs "system:nfs"
-foreign libnfs {
-	nfs_set_readonly :: proc(_: ^NFS_Context, _: c.int) ---
-	nfs_parse_url_dir :: proc(_: ^NFS_Context, _: cstring) -> ^NFS_URL ---
-	nfs_opendir :: proc(_: ^NFS_Context, _: cstring, _: ^^NFS_Dir) -> c.int ---
-	nfs_readdir :: proc(_: ^NFS_Context, _: ^NFS_Dir) -> ^NFS_Dirent ---
-	nfs_closedir :: proc(_: ^NFS_Context, _: ^NFS_Dir) ---
-}
-
 connect :: proc(source: string) -> (^NFS_Context, string) {
 	client := nfs_init_context()
 	if client == nil {return nil, strings.clone("cannot create NFS client")}
