@@ -79,10 +79,10 @@ artwork_wanted :: proc(request: ui.Image_Request) -> bool {
 
 @(private)
 load_artwork :: proc(worker: ^thread.Thread) {
-	client: ^nfs.NFS_Context
+	client: ^nfs.Client
 	worker_gen := sync.atomic_load(&artwork.reconnect_gen)
 	attempted: bool
-	defer if client != nil {nfs.nfs_destroy_context(client)}
+	defer if client != nil {nfs.destroy(client)}
 	slot := &artwork.slots[worker.user_index]
 	sync.mutex_lock(&artwork.mutex)
 	for !sync.atomic_load(&artwork.cancelled) {
@@ -140,7 +140,7 @@ load_artwork :: proc(worker: ^thread.Thread) {
 							break
 						}
 						worker_gen = target_gen
-						nfs.nfs_destroy_context(client)
+						nfs.destroy(client)
 						err: string
 						client, err = nfs.connect(library_config.export_url)
 						delete(err)

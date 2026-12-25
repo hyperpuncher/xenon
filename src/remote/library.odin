@@ -23,7 +23,7 @@ Library_Load :: struct {
 	mutex:              sync.Mutex,
 	changed:            sync.Cond,
 	cancelled:          bool,
-	client:             ^nfs.NFS_Context,
+	client:             ^nfs.Client,
 	// UI-owned active catalog and state.
 	active_catalog:     library.Catalog,
 	has_catalog:        bool,
@@ -130,7 +130,7 @@ run_nfs_test :: proc(_: ^thread.Thread) {
 		nfs_test.message =
 			err != "" ? fmt.aprintf("Mount failed: %s", err) : strings.clone("Could not connect to NFS share")
 	} else {
-		defer nfs.nfs_destroy_context(client)
+		defer nfs.destroy(client)
 		if entries, listed := list_nfs_entries(client, nfs_test.root); listed {
 			nfs_test.ok = true
 			nfs_test.message = fmt.aprintf("Connected (%d entries)", len(entries))
@@ -272,12 +272,12 @@ index_library :: proc(directory: string, episodes: bool) -> library.Catalog {
 @(private)
 reconnect_library :: proc() -> (bool, string) {
 	client, err := nfs.connect(library_config.export_url)
-	old: ^nfs.NFS_Context
+	old: ^nfs.Client
 	if sync.guard(&library_load.mutex) {
 		old = library_load.client
 		library_load.client = client
 	}
-	if old != nil {nfs.nfs_destroy_context(old)}
+	if old != nil {nfs.destroy(old)}
 	return client != nil, err
 }
 
@@ -351,12 +351,12 @@ run_refresh :: proc(
 @(private)
 load_library :: proc(_: ^thread.Thread) {
 	defer {
-		old: ^nfs.NFS_Context
+		old: ^nfs.Client
 		sync.mutex_lock(&library_load.mutex)
 		old = library_load.client
 		library_load.client = nil
 		sync.mutex_unlock(&library_load.mutex)
-		if old != nil {nfs.nfs_destroy_context(old)}
+		if old != nil {nfs.destroy(old)}
 	}
 	sync.mutex_lock(&library_load.mutex)
 	for !sync.atomic_load(&library_load.cancelled) {
@@ -431,35 +431,19 @@ load_library :: proc(_: ^thread.Thread) {
 
 @(private)
 list_nfs_entries :: proc(
-	client: ^nfs.NFS_Context,
+	client: ^nfs.Client,
 	path: string,
 	cancelled: ^bool = nil,
 ) -> (
 	entries: [dynamic]library.Entry,
 	ok: bool,
 ) {
-	if client == nil || (cancelled != nil && sync.atomic_load(cancelled)) {return}
-	name := strings.clone_to_cstring(path == "" ? "/" : path)
-	defer delete(name)
-	directory: ^nfs.NFS_Dir
-	if nfs.nfs_opendir(client, name, &directory) < 0 {return}
-	defer nfs.nfs_closedir(client, directory)
-	for {
-		entry := nfs.nfs_readdir(client, directory)
-		if entry == nil {break}
-		entry_name := string(entry.name)
-		if entry_name == "." || entry_name == ".." || (entry.type != 1 && entry.type != 2) {
-			continue
-		}
-		append(
-			&entries,
-			library.Entry {
-				strings.clone(entry_name),
-				entry.type == 2,
-				entry.size,
-				i64(entry.mtime.sec) * 1_000_000_000 + i64(entry.mtime.usec) * 1000,
-			},
-		)
+	raw, listed := nfs.list_dir(client, path == "" ? "/" : path, cancelled)
+	if !listed {return nil, false}
+	defer delete(raw)
+	entries = make([dynamic]library.Entry, 0, len(raw))
+	for e in raw {
+		append(&entries, library.Entry{e.name, e.is_dir, e.size, e.mtime_ns})
 	}
 	return entries, true
 }

@@ -261,8 +261,7 @@ poll_player :: proc() -> bool {
 		}
 		play_error = string(p.reader_error(session.error))
 		fmt.eprintln("reader error:", session.error, "stage:", session.reader.stage)
-		if session.reader.nfs !=
-		   nil {fmt.eprintln("NFS:", string(nfs.nfs_get_error(session.reader.nfs)))}
+		if session.reader.nfs != nil {fmt.eprintln("NFS:", nfs.error_message(session.reader.nfs))}
 		return false
 	}
 	now := sdl.GetTicks()

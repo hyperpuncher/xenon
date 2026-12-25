@@ -15,12 +15,12 @@ sub_exts := [?]string{".srt", ".ass", ".ssa", ".vtt", ".sub", ".sup"}
 SUB_DIRS :: [?]string{"subs", "subtitles", "sub"}
 
 @(private = "file")
-subtitle_client: ^nfs.NFS_Context
+subtitle_client: ^nfs.Client
 
 @(private)
 close_subtitles :: proc() {
 	if subtitle_client != nil {
-		nfs.nfs_destroy_context(subtitle_client)
+		nfs.destroy(subtitle_client)
 		subtitle_client = nil
 	}
 }

@@ -13,8 +13,8 @@ Reader :: struct {
 	source:           string,
 	cancelled:        bool,
 	stage:            i32,
-	nfs:              ^nf.NFS_Context,
-	file:             ^nf.NFS_File,
+	nfs:              ^nf.Client,
+	file:             ^nf.File,
 	size:             i64,
 	io:               ^AVIOContext,
 	format:           ^AVFormatContext,
@@ -256,8 +256,8 @@ reader_close :: proc(r: ^Reader) {
 	for mux in r.mux {if mux != nil {avformat_free_context(mux)}}
 	if r.format != nil {avformat_close_input(&r.format)}
 	if r.io != nil {av_freep(&r.io.buffer); avio_context_free(&r.io)}
-	if r.file != nil {_ = nf.nfs_close(r.nfs, r.file)}
-	if r.nfs != nil {nf.nfs_destroy_context(r.nfs)}
+	nf.close(r.file)
+	nf.destroy(r.nfs)
 	delete(r.source)
 	free(r)
 }

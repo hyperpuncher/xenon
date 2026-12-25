@@ -3,7 +3,6 @@ package player
 
 import "../nfs"
 import "base:runtime"
-import "core:c"
 import "core:fmt"
 import "core:net"
 import "core:strings"
@@ -15,8 +14,8 @@ NFS_READ_CHUNK :: 256 * 1024
 
 @(private = "file")
 Nfs_Stream :: struct {
-	ctx:       ^nfs.NFS_Context,
-	file:      ^nfs.NFS_File,
+	ctx:       ^nfs.Client,
+	file:      ^nfs.File,
 	size:      i64,
 	url:       string,
 	failed:    bool,
@@ -45,12 +44,8 @@ nfs_jni_set_export :: proc(export_url: string) {
 @(private = "file")
 destroy_stream :: proc(stream: ^Nfs_Stream) {
 	if stream == nil {return}
-	if stream.file != nil {
-		_ = nfs.nfs_close(stream.ctx, stream.file)
-	}
-	if stream.ctx != nil {
-		nfs.nfs_destroy_context(stream.ctx)
-	}
+	nfs.close(stream.file)
+	nfs.destroy(stream.ctx)
 	delete(stream.url)
 	free(stream)
 }
@@ -59,8 +54,8 @@ destroy_stream :: proc(stream: ^Nfs_Stream) {
 open_via_export :: proc(
 	export_url, url_str: string,
 ) -> (
-	ctx: ^nfs.NFS_Context,
-	file: ^nfs.NFS_File,
+	ctx: ^nfs.Client,
+	file: ^nfs.File,
 	matched: bool,
 ) {
 	if export_url == "" {return nil, nil, false}
@@ -85,10 +80,11 @@ open_via_export :: proc(
 	}
 	delete(err)
 
-	cpath := strings.clone_to_cstring(decoded, context.temp_allocator)
-	if nfs.nfs_open(ctx, cpath, 0, &file) != 0 || file == nil {
-		fmt.eprintln("nfs_jni: open failed:", decoded, string(nfs.nfs_get_error(ctx)))
-		nfs.nfs_destroy_context(ctx)
+	opened: bool
+	file, opened = nfs.open(ctx, decoded)
+	if !opened {
+		fmt.eprintln("nfs_jni: open failed:", decoded, nfs.error_message(ctx))
+		nfs.destroy(ctx)
 		return nil, nil, true
 	}
 	return ctx, file, true
@@ -136,15 +132,7 @@ jni_nfs_open :: proc "c" (
 			reused.buf_pos = int(start_pos - reused.buf_start)
 			return android.jlong(uintptr(reused))
 		}
-		cur_pos: u64
-		if nfs.nfs_lseek(
-			   reused.ctx,
-			   reused.file,
-			   start_pos,
-			   0,
-			   /* SEEK_SET */
-			   &cur_pos,
-		   ) == 0 {
+		if _, ok := nfs.seek(reused.file, start_pos, 0); ok {
 			reused.buf_start = start_pos
 			reused.buf_pos = 0
 			reused.buf_len = 0
@@ -157,67 +145,25 @@ jni_nfs_open :: proc "c" (
 	if matched {
 		if ctx == nil || file == nil {return 0}
 	} else {
-		ctx = nfs.nfs_init_context()
-		if ctx == nil {return 0}
-		nfs.nfs_set_timeout(ctx, 5000)
-		nfs.nfs_set_autoreconnect(ctx, 0)
-		nfs.nfs_set_readonly(ctx, 1)
-
-		parsed := nfs.nfs_parse_url_full(ctx, raw_url)
-		if parsed == nil {
-			fmt.eprintln("nfs_jni: parse failed:", string(nfs.nfs_get_error(ctx)))
-			nfs.nfs_destroy_context(ctx)
-			return 0
-		}
-		defer nfs.nfs_destroy_url(parsed)
-
-		if nfs.nfs_mount(ctx, parsed.server, parsed.path) != 0 {
-			fmt.eprintln("nfs_jni: mount failed:", string(nfs.nfs_get_error(ctx)))
-			nfs.nfs_destroy_context(ctx)
-			return 0
-		}
-
-		if nfs.nfs_open(ctx, parsed.file, 0, &file) != 0 || file == nil {
-			fmt.eprintln("nfs_jni: open failed:", string(nfs.nfs_get_error(ctx)))
-			nfs.nfs_destroy_context(ctx)
+		err: string
+		ctx, file, err = nfs.open_url(url_str, timeout_ms = 5000, autoreconnect = 0)
+		if err != "" {
+			fmt.eprintln("nfs_jni: open_url failed:", err)
+			delete(err)
 			return 0
 		}
 	}
 
-	end_pos: u64
-	if nfs.nfs_lseek(
-		   ctx,
-		   file,
-		   0,
-		   2,
-		   /* SEEK_END */
-		   &end_pos,
-	   ) != 0 {
-		fmt.eprintln("nfs_jni: seek end failed:", string(nfs.nfs_get_error(ctx)))
-		_ = nfs.nfs_close(ctx, file)
-		nfs.nfs_destroy_context(ctx)
-		return 0
-	}
-
-	cur_pos: u64
-	if nfs.nfs_lseek(
-		   ctx,
-		   file,
-		   start_pos,
-		   0,
-		   /* SEEK_SET */
-		   &cur_pos,
-	   ) != 0 {
-		fmt.eprintln("nfs_jni: seek start failed:", string(nfs.nfs_get_error(ctx)))
-		_ = nfs.nfs_close(ctx, file)
-		nfs.nfs_destroy_context(ctx)
+	if _, ok := nfs.seek(file, start_pos, 0); !ok {
+		nfs.close(file)
+		nfs.destroy(ctx)
 		return 0
 	}
 
 	stream := new(Nfs_Stream)
 	stream.ctx = ctx
 	stream.file = file
-	stream.size = i64(end_pos)
+	stream.size = i64(file.size)
 	stream.url = strings.clone(url_str)
 	stream.buf_start = start_pos
 	return android.jlong(uintptr(stream))
@@ -244,6 +190,7 @@ jni_nfs_read :: proc "c" (
 	length: android.jint,
 ) -> android.jint {
 	context = runtime.default_context()
+	defer free_all(context.temp_allocator)
 	if handle == 0 || jbuf == nil || length <= 0 {return 0}
 	stream := cast(^Nfs_Stream)uintptr(handle)
 
@@ -252,19 +199,14 @@ jni_nfs_read :: proc "c" (
 		stream.buf_start += i64(stream.buf_len)
 		stream.buf_pos = 0
 		stream.buf_len = 0
-		n := nfs.nfs_read(
-			stream.ctx,
-			stream.file,
-			raw_data(stream.buf[:]),
-			c.size_t(len(stream.buf)),
-		)
+		n := nfs.read(stream.ctx, stream.file, stream.buf[:])
 		if n < 0 {
 			stream.failed = true
-			fmt.eprintln("nfs_jni: read failed:", string(nfs.nfs_get_error(stream.ctx)))
+			fmt.eprintln("nfs_jni: read failed:", nfs.error_message(stream.ctx))
 			return -1
 		}
 		if n == 0 {return 0}
-		stream.buf_len = int(n)
+		stream.buf_len = n
 	}
 
 	avail := stream.buf_len - stream.buf_pos
