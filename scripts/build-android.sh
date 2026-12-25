@@ -86,6 +86,7 @@ done
 assets_dir="$work/assets"
 mkdir -p "$assets_dir"
 cp -u app/fonts/Rubik-Medium.ttf "$assets_dir/Rubik-Medium.ttf"
+cp -u app/fonts/Rubik-MediumItalic.ttf "$assets_dir/Rubik-MediumItalic.ttf"
 
 gradle -p app/android "$gradle_task" \
 	-PsdlJavaDir="$ANDROID_TOOLCHAIN/src/SDL/android-project/app/src/main/java" \

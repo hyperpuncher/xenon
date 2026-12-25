@@ -4,6 +4,10 @@ import android.content.Context;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
+import android.graphics.fonts.Font;
+import android.graphics.fonts.FontFamily;
+import android.graphics.fonts.FontStyle;
+import java.io.IOException;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -77,12 +81,29 @@ public class XenonActivity extends SDLActivity {
 		SubtitleView subtitleView = new SubtitleView(this);
 		subtitleView.setFocusable(false);
 		subtitleView.setVisibility(View.GONE);
-		subtitleView.setApplyEmbeddedStyles(false);
+		subtitleView.setApplyEmbeddedStyles(true);
 		subtitleView.setApplyEmbeddedFontSizes(false);
+		subtitleView.setFractionalTextSize(45f / 720f);
+		subtitleView.setBottomPaddingFraction(0.025f);
 		Typeface subTypeface = Typeface.SANS_SERIF;
 		try {
-			subTypeface = Typeface.createFromAsset(getAssets(), "Rubik-Medium.ttf");
-		} catch (RuntimeException ignored) {
+			FontFamily family = new FontFamily.Builder(
+				new Font.Builder(getAssets(), "Rubik-Medium.ttf")
+					.setWeight(FontStyle.FONT_WEIGHT_MEDIUM)
+					.setSlant(FontStyle.FONT_SLANT_UPRIGHT)
+					.build()
+			)
+				.addFont(
+					new Font.Builder(getAssets(), "Rubik-MediumItalic.ttf")
+						.setWeight(FontStyle.FONT_WEIGHT_MEDIUM)
+						.setSlant(FontStyle.FONT_SLANT_ITALIC)
+						.build()
+				)
+				.build();
+			subTypeface = new Typeface.CustomFallbackBuilder(family)
+				.setStyle(new FontStyle(FontStyle.FONT_WEIGHT_MEDIUM, FontStyle.FONT_SLANT_UPRIGHT))
+				.build();
+		} catch (IOException | RuntimeException ignored) {
 		}
 		subtitleView.setStyle(
 			new CaptionStyleCompat(

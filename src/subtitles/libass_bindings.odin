@@ -44,6 +44,7 @@ foreign libass {
 	set_use_margins :: proc(_: ^Ass_Renderer, _: c.int) ---
 	set_fonts :: proc(_: ^Ass_Renderer, _: cstring, _: cstring, _: c.int, _: cstring, _: c.int) ---
 	set_font_scale :: proc(_: ^Ass_Renderer, _: f64) ---
+	set_line_spacing :: proc(_: ^Ass_Renderer, _: f64) ---
 	set_line_position :: proc(_: ^Ass_Renderer, _: f64) ---
 	set_cache_limits :: proc(_: ^Ass_Renderer, _: c.int, _: c.int) ---
 	set_selective_style_override_enabled :: proc(_: ^Ass_Renderer, _: c.int) ---

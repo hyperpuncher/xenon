@@ -6,10 +6,9 @@ import "core:fmt"
 import "core:math"
 import sdl "vendor:sdl3"
 
-RUBIK_TTF :: #load("../../app/fonts/Rubik-Medium.ttf")
-
-// mpv defaults plus the user subtitle settings. ASS dialogue uses the same
-// uniform font/size/color while positioned signs keep their placement.
+// libass overlay renderer used on webOS (over Starfish video) and in desktop tests.
+// Matches Linux mpv subtitle defaults: uniform font/size/color for dialogue while
+// positioned ASS signs keep their placement.
 SRT_HEADER: string : `[Script Info]
 ScriptType: v4.00+
 PlayResX: %d
@@ -45,6 +44,12 @@ open :: proc(
 	if r.library == nil {return false}
 	set_extract_fonts(r.library, 0)
 	add_font(r.library, "Rubik-Medium.ttf", raw_data(RUBIK_TTF), c.int(len(RUBIK_TTF)))
+	add_font(
+		r.library,
+		"Rubik-MediumItalic.ttf",
+		raw_data(RUBIK_ITALIC_TTF),
+		c.int(len(RUBIK_ITALIC_TTF)),
+	)
 	r.renderer = renderer_init(r.library)
 	r.track = new_track(r.library)
 	if r.renderer == nil || r.track == nil {close(r); return false}
@@ -57,7 +62,8 @@ open :: proc(
 	x, y := max(0, (1920 - video_w) / 2), max(0, (1080 - video_h) / 2)
 	set_margins(r.renderer, y, y, x, x)
 	set_use_margins(r.renderer, c.int(plain))
-	set_line_position(r.renderer, 3) // mpv sub-pos=97.
+	set_line_position(r.renderer, 2.5) // mpv sub-pos=97.5.
+	set_line_spacing(r.renderer, -12) // mpv sub-line-spacing=-12.
 	font_scale := plain ? 1080.0 / f64(max(1, video_h)) : 1.0
 	set_font_scale(r.renderer, font_scale)
 	set_cache_limits(r.renderer, 0, 16)
@@ -74,7 +80,7 @@ open :: proc(
 		border_style  = 1,
 		shadow        = 0.6,
 		alignment     = 2,
-		blur          = 0.2,
+		blur          = 0.1,
 	}
 	// Selective font scale, size, font name, colors, border/shadow, and blur.
 	override_bits: c.int = (1 << 1) | (1 << 2) | (1 << 3) | (1 << 4) | (1 << 6) | (1 << 11)

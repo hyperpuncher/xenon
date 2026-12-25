@@ -567,16 +567,12 @@ play_platform :: proc(req: Request) -> Result {
 		run_chvt("1")
 	}
 
-	// mpv takes a font directory, so keep the embedded font there until it exits.
+	// mpv takes a font directory, so keep the embedded fonts there until it exits.
 	font_dir, font_error := os.make_directory_temp("", "xenon-fonts-*", context.allocator)
-	font_path: string
 	defer if font_error == nil {
-		_ = os.remove(font_path)
-		_ = os.remove(font_dir)
-		delete(font_path)
+		_ = os.remove_all(font_dir)
 		delete(font_dir)
 	}
-	if font_error == nil {font_path = strings.concatenate({font_dir, "/Rubik-Medium.ttf"})}
 
 	// Registered before mpv_terminate_destroy so drm_egl_uninit tears down GL
 	// resources while gles_osd is still alive, then gles_osd_close frees CPU assets.
@@ -597,10 +593,22 @@ play_platform :: proc(req: Request) -> Result {
 	_ = mpv_set_option_string(mpv, "osd-level", (kms || embedded) ? "0" : "1")
 	_ = mpv_set_option_string(mpv, "sub-auto", "fuzzy")
 	_ = mpv_set_option_string(mpv, "embeddedfonts", "no")
-	if font_error == nil && os.write_entire_file(font_path, subs.RUBIK_TTF) == nil {
-		dir := strings.clone_to_cstring(font_dir)
-		_ = mpv_set_option_string(mpv, "sub-fonts-dir", dir)
-		delete(dir)
+	if font_error == nil &&
+	   os.write_entire_file(
+		   strings.concatenate({font_dir, "/Rubik-Medium.ttf"}, context.temp_allocator),
+		   subs.RUBIK_TTF,
+	   ) ==
+		   nil &&
+	   os.write_entire_file(
+		   strings.concatenate({font_dir, "/Rubik-MediumItalic.ttf"}, context.temp_allocator),
+		   subs.RUBIK_ITALIC_TTF,
+	   ) ==
+		   nil {
+		_ = mpv_set_option_string(
+			mpv,
+			"sub-fonts-dir",
+			strings.clone_to_cstring(font_dir, context.temp_allocator),
+		)
 	}
 	_ = mpv_set_option_string(mpv, "sub-font", "Rubik Medium")
 	_ = mpv_set_option_string(mpv, "sub-font-size", "45")

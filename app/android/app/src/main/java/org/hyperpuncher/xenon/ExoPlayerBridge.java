@@ -1,10 +1,14 @@
 package org.hyperpuncher.xenon;
 
 import android.app.Activity;
+import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.StyleSpan;
 import android.util.Log;
 import android.view.Display;
 import android.view.SurfaceView;
@@ -24,7 +28,9 @@ import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.TrackSelectionParameters;
 import androidx.media3.common.Tracks;
 import androidx.media3.common.VideoSize;
+import androidx.media3.common.text.Cue;
 import androidx.media3.common.text.CueGroup;
+import androidx.media3.common.text.LanguageFeatureSpan;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
@@ -115,6 +121,44 @@ public final class ExoPlayerBridge {
 		this.aspectFrame = aspectFrame;
 		this.videoSurface = videoSurface;
 		this.subtitleView = subtitleView;
+	}
+
+	private static List<Cue> styleCues(List<Cue> cues) {
+		if (cues.isEmpty()) {
+			return cues;
+		}
+		List<Cue> out = new ArrayList<>(cues.size());
+		for (Cue cue : cues) {
+			Cue.Builder builder = cue.buildUpon()
+				.clearWindowColor()
+				.setTextSize(Cue.DIMEN_UNSET, Cue.TYPE_UNSET);
+			if (cue.text instanceof Spanned) {
+				SpannableString styled = SpannableString.valueOf(cue.text);
+				for (Object span : styled.getSpans(0, styled.length(), Object.class)) {
+					if (span instanceof LanguageFeatureSpan) {
+						continue;
+					}
+					if (span instanceof StyleSpan) {
+						int style = ((StyleSpan) span).getStyle();
+						if (style == Typeface.ITALIC) {
+							continue;
+						}
+						int start = styled.getSpanStart(span);
+						int end = styled.getSpanEnd(span);
+						int flags = styled.getSpanFlags(span);
+						styled.removeSpan(span);
+						if ((style & Typeface.ITALIC) != 0) {
+							styled.setSpan(new StyleSpan(Typeface.ITALIC), start, end, flags);
+						}
+						continue;
+					}
+					styled.removeSpan(span);
+				}
+				builder.setText(styled);
+			}
+			out.add(builder.build());
+		}
+		return out;
 	}
 
 	public void play(
@@ -362,7 +406,7 @@ public final class ExoPlayerBridge {
 
 			@Override
 			public void onCues(CueGroup cueGroup) {
-				subtitleView.setCues(cueGroup.cues);
+				subtitleView.setCues(styleCues(cueGroup.cues));
 			}
 
 			@Override
